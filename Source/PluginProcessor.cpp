@@ -61,7 +61,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout AeroFX90AudioProcessor::crea
 
     params.push_back(std::make_unique<juce::AudioParameterFloat>(
         juce::ParameterID{"balance", 1}, "Mix Balance",
-        juce::NormalisableRange<float>(0.0f, 100.0f, 1.0f), 50.0f));
+        juce::NormalisableRange<float>(0.0f, 100.0f, 1.0f), 100.0f));
 
     params.push_back(std::make_unique<juce::AudioParameterFloat>(
         juce::ParameterID{"outLevel", 1}, "Output Level",
@@ -79,7 +79,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout AeroFX90AudioProcessor::crea
         juce::ParameterID{"bypass", 1}, "Hardware Bypass", false));
 
     params.push_back(std::make_unique<juce::AudioParameterBool>(
-        juce::ParameterID{"monoInput", 1}, "Mono Input Mode", false));
+        juce::ParameterID{"monoInput", 1}, "Mono Input Mode", true));
 
     params.push_back(std::make_unique<juce::AudioParameterChoice>(
         juce::ParameterID{"bitMode", 1}, "Bit Depth Mode",
@@ -268,7 +268,7 @@ void AeroFX90AudioProcessor::syncDspFromState() {
     mc.enableReverb = rawChainReverb_ && rawChainReverb_->load(std::memory_order_relaxed) >= 0.5f;
     dspEngine_.setMultiChainConfig(mc);
 
-    float rawNorm[8]{};
+    float rawNorm[aero::kMaxProgramParams]{};
     for (int i = 0; i < aero::kMaxProgramParams; ++i) {
         rawNorm[i] = rawParams_[static_cast<size_t>(i)]
             ? rawParams_[static_cast<size_t>(i)]->load(std::memory_order_relaxed)
@@ -819,8 +819,23 @@ namespace {
 constexpr const char* kUserBankTag = "UserBank";
 constexpr const char* kUserSlotTag = "Slot";
 
+// Programs whose parameter list changed in state version 3. Older saved values would land on the
+// wrong controls, so those load with factory values instead.
+bool layoutChangedInV3(aero::AlgorithmType alg) {
+    using A = aero::AlgorithmType;
+    switch (alg) {
+        case A::StereoPhasing: case A::Tremolo: case A::GateReverb: case A::ReverseGate:
+        case A::AdrNoiseGate: case A::Compressor: case A::ReverbAndGate: case A::PitchChangeD:
+        case A::FreezeA: case A::FreezeB: case A::TriggeredPan: case A::DelayVibrato:
+        case A::ParametricEQ:
+            return true;
+        default:
+            return false;
+    }
+}
+
 // Rebuild one user RAM slot from saved XML; rejects out-of-range slot/algorithm and sanitises values.
-bool parseUserSlot(const juce::XmlElement& s, aero::Spx90Program& out) {
+bool parseUserSlot(const juce::XmlElement& s, aero::Spx90Program& out, int stateVersion) {
     const int idx = s.getIntAttribute("index", -1);
     if (idx < aero::kNumRomPresets || idx >= aero::kTotalMemorySlots)
         return false;
@@ -847,7 +862,9 @@ bool parseUserSlot(const juce::XmlElement& s, aero::Spx90Program& out) {
     auto finiteOr = [](double v, double fallback) { return std::isfinite(v) ? v : fallback; };
     for (int k = 0; k < aero::kMaxProgramParams; ++k) {
         const auto& m = metas[static_cast<size_t>(k)];
-        double v = finiteOr(s.getDoubleAttribute("p" + juce::String(k), m.defaultVal), m.defaultVal);
+        double v = (stateVersion < 3 && layoutChangedInV3(alg))
+                       ? m.defaultVal
+                       : finiteOr(s.getDoubleAttribute("p" + juce::String(k), m.defaultVal), m.defaultVal);
         v = m.active ? std::clamp(v, static_cast<double>(m.minVal), static_cast<double>(m.maxVal))
                      : std::clamp(v, -1.0e6, 1.0e6);
         out.params[static_cast<size_t>(k)] = static_cast<float>(v);
@@ -867,7 +884,7 @@ void AeroFX90AudioProcessor::getStateInformation(juce::MemoryBlock& destData) {
             xml->removeChildElement(stale, true);
 
         std::lock_guard<std::mutex> lock(stateMutex_);
-        xml->setAttribute("stateVersion", 2);
+        xml->setAttribute("stateVersion", 3);
         xml->setAttribute("activeSlotIndex", activeSlotIndex_.load(std::memory_order_relaxed));
         for (int p = 0; p < aero::kMaxProgramParams; ++p) {
             xml->setAttribute("workParam" + juce::String(p), workingProgram_.params[static_cast<size_t>(p)]);
@@ -894,12 +911,13 @@ void AeroFX90AudioProcessor::setStateInformation(const void* data, int sizeInByt
     std::unique_ptr<juce::XmlElement> xmlState(getXmlFromBinary(data, sizeInBytes));
     if (xmlState && xmlState->hasTagName(apvts.state.getType())) {
         // States saved before stateVersion 2 have no UserBank: keep the default RAM slots then.
+        const int stateVersion = xmlState->getIntAttribute("stateVersion", 1);
         if (auto* bankXml = xmlState->getChildByName(kUserBankTag)) {
             {
                 std::lock_guard<std::mutex> lock(stateMutex_);
                 for (auto* s : bankXml->getChildWithTagNameIterator(kUserSlotTag)) {
                     aero::Spx90Program prog;
-                    if (parseUserSlot(*s, prog))
+                    if (parseUserSlot(*s, prog, stateVersion))
                         memoryBank_[static_cast<size_t>(prog.memoryNumber - 1)] = prog;
                 }
             }
@@ -919,7 +937,8 @@ void AeroFX90AudioProcessor::setStateInformation(const void* data, int sizeInByt
             const auto& stored = memoryBank_[static_cast<size_t>(slot)];
             for (int p = 0; p < aero::kMaxProgramParams; ++p) {
                 const auto attr = "workParam" + juce::String(p);
-                if (!xmlState->hasAttribute(attr))
+                if (!xmlState->hasAttribute(attr)
+                    || (stateVersion < 3 && layoutChangedInV3(workingProgram_.algorithm)))
                     continue;
                 const double raw = xmlState->getDoubleAttribute(attr);
                 if (!std::isfinite(raw))

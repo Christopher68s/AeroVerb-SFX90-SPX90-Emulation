@@ -88,7 +88,7 @@ struct ParamMeta {
     bool scalesWithRam = false;
 };
 
-constexpr int kMaxProgramParams = 8;
+constexpr int kMaxProgramParams = 9;
 constexpr int kNumRomPresets = 30;
 constexpr int kNumUserPresets = 60;
 constexpr int kTotalMemorySlots = kNumRomPresets + kNumUserPresets; // 90 total (1..90)
@@ -99,7 +99,7 @@ struct Spx90Program {
     std::string category = "REV";
     AlgorithmType algorithm = AlgorithmType::RevHall;
     bool isRom = true;
-    std::array<float, kMaxProgramParams> params{}; // 8 algorithm-specific parameters
+    std::array<float, kMaxProgramParams> params{}; // algorithm-specific parameters
     float balance = 100.0f;              // 0..100 % wet/dry balance
     float outLevel = 100.0f;             // 0..100 % output level
 };

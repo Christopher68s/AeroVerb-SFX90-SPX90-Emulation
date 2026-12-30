@@ -331,13 +331,13 @@ int main() {
 
     // 9. ADR / Noise Gate Negative (Look-Ahead) vs Positive Trigger Delay (Finding #16)
     {
-        // Param layout (#18): [0] Trg Level, [1] Trg Delay, [2] Attack, [3] Hold, [4] Release, [5] MIDI Trg
+        // Param layout (#18): Level, Delay, Mask, Attack, Decay, Decay Level, Hold, Release, MIDI
         // A 30 ms burst: with negative Trg Delay (look-ahead) the gate is open before the audio arrives,
         // so the whole burst passes; with positive Trg Delay the gate opens 20 ms late and cuts the head.
         auto gatedBurstRms = [&](float trgDelayMs) {
             engine.reset();
             auto gate = aero::Spx90PresetDatabase::getRomPreset(17); // #18 ADR / NOISE GATE
-            gate.params = {40.0f, trgDelayMs, 5.0f, 300.0f, 250.0f, 0.0f, 0.0f, 0.0f};
+            gate.params = {40.0f, trgDelayMs, 5.0f, 5.0f, 5.0f, 100.0f, 300.0f, 250.0f, 0.0f};
             gate.balance = 100.0f;
             engine.setHardwareConfig(aero::BitDepthMode::Linear16Bit, aero::RamModel::Spx90_MkI,
                                      31250.0f, 0.0f, -120.0f, false, false, false, 1.0f);
@@ -387,13 +387,89 @@ int main() {
         std::vector<float> l(kBlockSize, 0.0f), r(kBlockSize, 0.0f);
         for (int i = 0; i < kBlockSize / 2; ++i) {
             float t = static_cast<float>(i) / static_cast<float>(kHostSr);
-            l[i] = r[i] = 0.5f * std::sin(2.0f * 3.14159265f * 330.0f * t);
+            // Not 330 Hz: that sits in the comb notch between the direct sound and Symphonic's 4.4 ms voices
+            l[i] = r[i] = 0.5f * std::sin(2.0f * 3.14159265f * 440.0f * t);
         }
         engine.processBlock(l.data(), r.data(), kBlockSize);
         bool ok = !hasInvalidSample(l) && !hasInvalidSample(r) && computeRms(l) > 0.02f;
         std::cout << "\n[TEST 10] Modern Multi-Chain Mode (MOD+PITCH+DELAY+REV): RMS L="
                   << computeRms(l) << (ok ? " -> PASS\n" : " -> FAIL\n");
         if (ok) ++passed;
+        else ++failed;
+    }
+
+    // 11. Converter distortion + noise: least-squares fit the fundamental, measure what is left
+    {
+        std::cout << "\n[TEST 11] Converter THD+N, -6 dBFS sine, 16-bit, noise off (limit 0.1 %):\n";
+        for (double sr : {44100.0, 48000.0, 96000.0}) {
+            for (double f : {1000.0, 5000.0, 10000.0}) {
+                aero::ConverterEngine conv;
+                conv.prepare(sr);
+                conv.setParameters(aero::BitDepthMode::Linear16Bit, 31250.0f, 0.0f, -120.0f, false);
+                const int n = static_cast<int>(sr);
+                const int skip = n / 2;
+                std::vector<double> y;
+                for (int i = 0; i < n; ++i) {
+                    float l = static_cast<float>(0.5 * std::sin(6.283185307179586 * f * i / sr));
+                    float r = l;
+                    conv.processSampleFrame(l, r, [](float&, float&) {});
+                    if (i >= skip) y.push_back(l);
+                }
+                double a = 0.0, b = 0.0;
+                for (size_t i = 0; i < y.size(); ++i) {
+                    const double w = 6.283185307179586 * f * static_cast<double>(i) / sr;
+                    a += y[i] * std::sin(w);
+                    b += y[i] * std::cos(w);
+                }
+                a *= 2.0 / static_cast<double>(y.size());
+                b *= 2.0 / static_cast<double>(y.size());
+                double res = 0.0;
+                for (size_t i = 0; i < y.size(); ++i) {
+                    const double w = 6.283185307179586 * f * static_cast<double>(i) / sr;
+                    const double e = y[i] - a * std::sin(w) - b * std::cos(w);
+                    res += e * e;
+                }
+                const double amp = std::sqrt(a * a + b * b);
+                const double thd = std::sqrt(res / static_cast<double>(y.size())) / (amp / std::sqrt(2.0));
+                const bool ok = amp > 0.2 && thd < 0.001;
+                std::cout << "  " << sr << " Hz host, " << f << " Hz: " << thd * 100.0 << " %  level "
+                          << 20.0 * std::log10(amp / 0.5) << " dB" << (ok ? "  [OK]\n" : "  [FAIL]\n");
+                if (ok) ++passed;
+                else ++failed;
+            }
+        }
+    }
+
+    // 12. Every program settles to silence-or-finite after a long run at both memory models
+    {
+        std::cout << "\n[TEST 12] 4 s run of every program, both memory models, finite and bounded:\n";
+        bool allOk = true;
+        for (auto model : {aero::RamModel::Spx90_MkI, aero::RamModel::Spx90_MkII}) {
+            for (int p = 0; p < aero::kNumRomPresets; ++p) {
+                engine.prepare(kHostSr);
+                engine.setMultiChainConfig({});
+                engine.setHardwareConfig(aero::BitDepthMode::Linear16Bit, model,
+                                         31250.0f, 0.0f, -82.0f, false, true, false, 1.0f);
+                engine.setActiveProgram(aero::Spx90PresetDatabase::getRomPreset(p));
+                engine.handleMidiNoteOn(60, 100);
+                std::vector<float> l(static_cast<size_t>(kHostSr * 4)), r(l.size());
+                unsigned seed = 1u;
+                for (size_t i = 0; i < l.size() / 4; ++i) {
+                    seed = seed * 1664525u + 1013904223u;
+                    l[i] = r[i] = 0.5f * (static_cast<float>(seed >> 8) / 8388608.0f - 1.0f);
+                }
+                engine.processBlock(l.data(), r.data(), static_cast<int>(l.size()));
+                float peak = 0.0f;
+                for (float x : l) peak = std::max(peak, std::abs(x));
+                const float burst = computeRms(std::vector<float>(l.begin(), l.begin() + static_cast<long>(l.size() / 4)));
+                const bool ok = !hasInvalidSample(l) && !hasInvalidSample(r) && peak < 4.0f;
+                if (model == aero::RamModel::Spx90_MkI)
+                    std::cout << "  #" << p + 1 << " burst RMS " << burst << " peak " << peak << "\n";
+                allOk = allOk && ok;
+            }
+        }
+        std::cout << (allOk ? "  -> PASS\n" : "  -> FAIL\n");
+        if (allOk) ++passed;
         else ++failed;
     }
 

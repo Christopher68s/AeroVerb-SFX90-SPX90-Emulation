@@ -40,7 +40,8 @@ public:
             float q = std::floor(std::sqrt(std::abs(x)) * 1024.0f + 0.5f) / 1024.0f;
             return sign * (q * q);
         }
-        return std::floor(x * 32768.0f + 0.5f) / 32768.0f;
+        // The DSP memory bus is 24-bit even though the converters are 16-bit
+        return std::floor(x * 8388608.0f + 0.5f) / 8388608.0f;
     }
 
     inline void writeStereo(float l, float r) {

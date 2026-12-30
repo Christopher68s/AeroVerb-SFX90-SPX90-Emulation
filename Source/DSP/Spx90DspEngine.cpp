@@ -54,8 +54,10 @@ void Spx90DspEngine::setHardwareConfig(BitDepthMode bitMode,
     converter_.setParameters(bitMode, clockRateHz, converterDriveDb, noiseFloorDb, hiFiBypass);
     modDelayEngine_.setConfig(bitMode, ramModel);
     eqPanFreezeEngine_.setConfig(bitMode, ramModel);
-    reverbEngine_.setConfig(bitMode, ramModel);
-    pitchEngine_.setConfig(bitMode, ramModel);
+    const float latency = converter_.latencyTicks();
+    modDelayEngine_.setLatencyTicks(latency);
+    reverbEngine_.setLatencyTicks(latency);
+    pitchEngine_.setLatencyTicks(latency);
 }
 
 void Spx90DspEngine::setMultiChainConfig(const MultiChainConfig& cfg) {
@@ -88,6 +90,8 @@ void Spx90DspEngine::setActiveProgram(const Spx90Program& program) {
 void Spx90DspEngine::handleMidiNoteOn(int midiNote, int velocity) {
     eqPanFreezeEngine_.triggerMidiNote(midiNote, velocity);
     pitchEngine_.setMidiNote(midiNote, velocity);
+    modDelayEngine_.triggerMidiNote(midiNote, velocity);
+    reverbEngine_.triggerMidiNote(midiNote, velocity);
 }
 
 void Spx90DspEngine::processInternalDspTick(float& l, float& r, float internalSr) {
@@ -259,24 +263,22 @@ void Spx90DspEngine::processBlock(float* leftChannel, float* rightChannel, int n
         float absMax = std::max(std::abs(inL), std::abs(inR));
         if (absMax > blockPeak) blockPeak = absMax;
 
-        float dryL = inL;
-        float dryR = inR;
         float wetL = inL;
         float wetR = inR;
+        const float wetMix = smoothWetMix_;
+        const float recall = recallWetEnv_;
 
         // Always tick converter & DSP tanks even during bypass so reverb/delay tails stay warm
-        converter_.processSampleFrame(wetL, wetR, [this, internalSr](float& dl, float& dr) {
+        // BALANCE is mixed inside the unit, so the direct sound passes through the converters too
+        converter_.processSampleFrame(wetL, wetR, [this, internalSr, wetMix, recall](float& dl, float& dr) {
+            const float directL = dl, directR = dr;
             processInternalDspTick(dl, dr, internalSr);
+            dl = directL * (1.0f - wetMix) + dl * recall * wetMix;
+            dr = directR * (1.0f - wetMix) + dr * recall * wetMix;
         });
 
-        wetL *= recallWetEnv_;
-        wetR *= recallWetEnv_;
-
-        const float dryMix = 1.0f - smoothWetMix_;
-
-        // SPX90 Output Mixer: parallel analog dry + reconstructed DAC wet * outLevel, crossfaded with bypass
-        float activeL = (dryL * dryMix + wetL * smoothWetMix_) * smoothOutGain_;
-        float activeR = (dryR * dryMix + wetR * smoothWetMix_) * smoothOutGain_;
+        float activeL = wetL * smoothOutGain_;
+        float activeR = wetR * smoothOutGain_;
 
         float finalL = inL + smoothBypassEnv_ * (activeL - inL);
         float finalR = inR + smoothBypassEnv_ * (activeR - inR);

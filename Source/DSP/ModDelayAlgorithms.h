@@ -4,7 +4,9 @@
 #include "Ym3807LfoBank.h"
 #include "DramBuffer.h"
 #include "ConverterEngine.h"
+#include "Spx90Decoded.h"
 #include <array>
+#include <atomic>
 #include <cmath>
 #include <algorithm>
 
@@ -14,6 +16,7 @@ class ModDelayEngine {
 public:
     void reset() {
         dram_.clear();
+        symphonic_.clear();
         lfoBank_.reset();
         // Configure 6 multi-phase LFOs for Symphonic / Chorus / Flanger
         lfoBank_.setLfoConfig(0, 0.7f, 0.000f, LfoWaveform::Sine);
@@ -36,9 +39,15 @@ public:
         for (auto& s : phaserStateR_) s = 0.0f;
     }
 
+    void setLatencyTicks(float ticks) { latencyTicks_ = ticks; }
+
     void setConfig(BitDepthMode bitMode, RamModel ramModel) {
         dram_.setConfig(bitMode, ramModel);
         ramModel_ = ramModel;
+    }
+
+    void triggerMidiNote(int, int velocity) {
+        if (velocity > 0) midiTriggered_.store(true, std::memory_order_relaxed);
     }
 
     // Process one stereo sample at 31.25 kHz (returns wet signal in l, r)
@@ -82,64 +91,13 @@ public:
     }
 
 private:
-    // #15 SYMPHONIC:
-    // Three-voice short-delay chorus per channel driven by YM3807 multi-phase LFO bank.
-    // Minimum delay times sweep down to ~0.18 ms so modulated voices brush right against
-    // the dry signal, creating the iconic SPX90 flange-like whoosh without feedback resonance.
+    // #15 SYMPHONIC: [0] Mod Freq, [1] Mod Depth. 0.7 Hz / 50 % is the recorded setting;
+    // how other settings scale the two sweeps is PROVISIONAL.
     void processSymphonic(const std::array<float, kMaxProgramParams>& p,
-                          float& l, float& r, float sr) {
-        const float modFreq  = std::clamp(p[0], 0.1f, 20.0f);
-        const float modDepth = std::clamp(p[1], 0.0f, 100.0f) * 0.01f;
-        const float lowGain  = std::clamp(p[2], -15.0f, 15.0f);
-        const float highGain = std::clamp(p[3], -15.0f, 15.0f);
-
-        // Slight detune across the 3 LFO voice pairs for organic movement
-        lfoBank_.setLfoFrequency(0, modFreq * 0.97f);
-        lfoBank_.setLfoFrequency(1, modFreq * 1.00f);
-        lfoBank_.setLfoFrequency(2, modFreq * 1.03f);
-        lfoBank_.setLfoFrequency(3, modFreq * 0.98f);
-        lfoBank_.setLfoFrequency(4, modFreq * 1.01f);
-        lfoBank_.setLfoFrequency(5, modFreq * 1.04f);
-        lfoBank_.tick(sr);
-
-        float monoIn = 0.5f * (l + r);
-        dram_.writeStereo(l + 0.15f * monoIn, r + 0.15f * monoIn);
-
-        // 3 ultra-short center delays (ms) that sweep down close to 0.15 ms at high depth
-        constexpr float kBaseMs[3]  = { 1.15f, 1.95f, 2.85f };
-        constexpr float kSweepMs[3] = { 0.98f, 1.65f, 2.40f };
-
-        float wetL = 0.0f;
-        float wetR = 0.0f;
-
-        for (int v = 0; v < 3; ++v) {
-            const auto& lfoL = lfoBank_.getOutput(v);
-            const auto& lfoR = lfoBank_.getOutput(v + 3);
-
-            float dlyL_ms = kBaseMs[v] + lfoL.bipolar * kSweepMs[v] * modDepth;
-            float dlyR_ms = kBaseMs[v] + lfoR.bipolar * kSweepMs[v] * modDepth;
-
-            // YM3807 synchronous subtle amplitude modulation per voice
-            float amL = 1.0f - 0.18f * modDepth * lfoL.bipolar;
-            float amR = 1.0f - 0.18f * modDepth * lfoR.bipolar;
-
-            wetL += dram_.readL(DramBuffer::msToSamples(dlyL_ms, sr)) * amL;
-            wetR += dram_.readR(DramBuffer::msToSamples(dlyR_ms, sr)) * amR;
-        }
-        dram_.advanceWriteHead();
-
-        wetL *= 0.42f;
-        wetR *= 0.42f;
-
-        if (std::abs(lowGain) > 0.1f || std::abs(highGain) > 0.1f) {
-            lowEq_.setLowShelf(sr, 200.0, lowGain);
-            highEq_.setHighShelf(sr, 4000.0, highGain);
-            lowEq_.processStereo(wetL, wetR);
-            highEq_.processStereo(wetL, wetR);
-        }
-
-        l = wetL;
-        r = wetR;
+                          float& l, float& r, float) {
+        const float rate  = std::clamp(p[0], 0.1f, 20.0f) / 0.7f;
+        const float depth = std::clamp(p[1], 0.0f, 100.0f) / 50.0f;
+        symphonic_.tick(0.5f * (l + r), rate, depth, l, r);
     }
 
     // #11 CHORUS A & #12 CHORUS B
@@ -173,6 +131,7 @@ private:
         float amL = 1.0f - amDepth * 0.5f * lfo0.unipolar;
         float amR = 1.0f - amDepth * 0.5f * (1.0f - lfo0.unipolar);
 
+        const float directL = l, directR = r;
         float wetL = isChorusB
             ? 0.55f * (dram_.readL(DramBuffer::msToSamples(dlyL1, sr)) + dram_.readL(DramBuffer::msToSamples(dlyL2, sr))) * amL
             : dram_.readL(DramBuffer::msToSamples(dlyL1, sr)) * amL;
@@ -181,6 +140,10 @@ private:
             : dram_.readR(DramBuffer::msToSamples(dlyR1, sr)) * amR;
 
         dram_.advanceWriteHead();
+
+        // BALANCE is 100 % at the factory, so the program carries its own direct sound
+        wetL = 0.5f * (directL + wetL);
+        wetR = 0.5f * (directR + wetR);
 
         if (std::abs(lowG) > 0.1f || std::abs(highG) > 0.1f) {
             lowEq_.setLowShelf(sr, 200.0, lowG);
@@ -238,114 +201,73 @@ private:
         r = wetR;
     }
 
-    // #13 STEREO PHASING
+    // #13 STEREO PHASING: [0] Mod Freq, [1] Mod Depth, [2] Mod Delay. A short swept delay against
+    // the direct sound, the two sides in opposite directions.
     void processPhaser(const std::array<float, kMaxProgramParams>& p,
                        float& l, float& r, float sr) {
         const float modFreq  = std::clamp(p[0], 0.1f, 20.0f);
         const float modDepth = std::clamp(p[1], 0.0f, 100.0f) * 0.01f;
-        const float baseDly  = std::clamp(p[2], 0.1f, 8.0f);
-        const float fbGain   = std::clamp(p[3], 0.0f, 99.0f) * 0.0085f;
+        const float modDelay = std::clamp(p[2], 0.1f, 8.0f);
 
         lfoBank_.setLfoFrequency(6, modFreq);
-        lfoBank_.setLfoFrequency(7, modFreq);
         lfoBank_.tick(sr);
+        const float sweep = (2.0f * lfoBank_.getOutput(6).unipolar - 1.0f) * modDepth * 0.9f;
 
-        // 6-stage all-pass cascade + short DRAM comb delay
-        float lfoL = lfoBank_.getOutput(6).unipolar;
-        float lfoR = 1.0f - lfoL;
-
-        float minF = 180.0f / (0.5f + 0.5f * baseDly);
-        float maxF = std::min(6500.0f, minF * (2.0f + 10.0f * modDepth));
-        float fL = minF + lfoL * (maxF - minF);
-        float fR = minF + lfoR * (maxF - minF);
-
-        float tL = std::tan(3.14159265f * std::clamp(fL / sr, 0.005f, 0.42f));
-        float tR = std::tan(3.14159265f * std::clamp(fR / sr, 0.005f, 0.42f));
-        float aL = (1.0f - tL) / (1.0f + tL);
-        float aR = (1.0f - tR) / (1.0f + tR);
-
-        float xL = std::clamp(l + fbStateL_ * fbGain, -1.5f, 1.5f);
-        float xR = std::clamp(r + fbStateR_ * fbGain, -1.5f, 1.5f);
-
-        for (int s = 0; s < 6; ++s) {
-            float yL = -aL * xL + phaserStateL_[s];
-            phaserStateL_[s] = xL + aL * yL;
-            xL = yL;
-
-            float yR = -aR * xR + phaserStateR_[s];
-            phaserStateR_[s] = xR + aR * yR;
-            xR = yR;
-        }
-
-        fbStateL_ = xL;
-        fbStateR_ = xR;
-        l = xL;
-        r = xR;
+        dram_.writeStereo(l, r);
+        const float wetL = dram_.readL(DramBuffer::msToSamples(modDelay * (1.0f + sweep), sr));
+        const float wetR = dram_.readR(DramBuffer::msToSamples(modDelay * (1.0f - sweep), sr));
+        dram_.advanceWriteHead();
+        l = 0.5f * (l + wetL);
+        r = 0.5f * (r + wetR);
     }
 
-    // #14 TREMOLO
+    // #14 TREMOLO: [0] Mod Freq, [1] Mod Depth, [2] Low G, [3] High G
     void processTremolo(const std::array<float, kMaxProgramParams>& p,
                         float& l, float& r, float sr) {
         const float modFreq = std::clamp(p[0], 0.1f, 20.0f);
-        const float amDepth = std::clamp(p[1], 0.0f, 100.0f) * 0.01f;
-        const float dmDepth = std::clamp(p[2], 0.0f, 100.0f) * 0.01f;
-        const float lowG    = std::clamp(p[3], -15.0f, 15.0f);
-        const float highG   = std::clamp(p[4], -15.0f, 15.0f);
+        const float depth   = std::clamp(p[1], 0.0f, 100.0f) * 0.01f;
+        const float lowG    = std::clamp(p[2], -15.0f, 15.0f);
+        const float highG   = std::clamp(p[3], -15.0f, 15.0f);
 
         lfoBank_.setLfoFrequency(0, modFreq);
         lfoBank_.tick(sr);
-
-        dram_.writeStereo(l, r);
-        const auto& lfo = lfoBank_.getOutput(0);
-
-        float dlyMs = 1.5f + lfo.unipolar * 2.5f * dmDepth;
-        float wetL = dram_.readL(DramBuffer::msToSamples(dlyMs, sr));
-        float wetR = dram_.readR(DramBuffer::msToSamples(dlyMs, sr));
-        dram_.advanceWriteHead();
-
-        float gain = 1.0f - amDepth * lfo.unipolar;
-        wetL *= gain;
-        wetR *= gain;
+        const float gain = 1.0f - depth * lfoBank_.getOutput(0).unipolar;
+        l *= gain;
+        r *= gain;
 
         if (std::abs(lowG) > 0.1f || std::abs(highG) > 0.1f) {
             lowEq_.setLowShelf(sr, 200.0, lowG);
             highEq_.setHighShelf(sr, 4000.0, highG);
-            lowEq_.processStereo(wetL, wetR);
-            highEq_.processStereo(wetL, wetR);
+            lowEq_.processStereo(l, r);
+            highEq_.processStereo(l, r);
         }
-
-        l = wetL;
-        r = wetR;
     }
 
-    // #29 DELAY VIBRATO
+    // #29 DELAY VIBRATO: [0] Trg Level, [1] Delay, [2] Rise Time, [3] Speed, [4] Depth, [5] MIDI
     void processDelayVibrato(const std::array<float, kMaxProgramParams>& p,
                              float& l, float& r, float sr) {
-        const float trgLvl   = std::clamp(p[0], 1.0f, 100.0f) * 0.005f;
-        const float vibDelay = std::clamp(p[1], 0.0f, 3000.0f);
-        const float maxSpeed = std::clamp(p[2], 0.1f, 20.0f);
-        const float maxDepth = std::clamp(p[3], 0.0f, 100.0f) * 0.01f;
-        const float baseDly  = std::clamp(p[4], 0.5f, 20.0f);
+        const float level = std::clamp(p[0], 1.0f, 100.0f) * 0.01f;
+        const float delay = std::clamp(p[1], 0.0f, 30000.0f) * 0.001f * sr;
+        const float rise  = std::max(1.0f, std::clamp(p[2], 1.0f, 32000.0f) * 0.001f * sr);
+        const float speed = std::clamp(p[3], 0.1f, 20.0f);
+        const float depth = std::clamp(p[4], 0.0f, 100.0f) * 0.01f;
+        const bool midi   = p[5] >= 0.5f;
 
-        float peak = std::max(std::abs(l), std::abs(r));
-        if (peak > trgLvl && vibEnv_ < 0.2f) {
-            vibRampSamples_ = 0.0f;
-        }
-        vibEnv_ = (peak > vibEnv_) ? (0.95f * vibEnv_ + 0.05f * peak) : (0.9992f * vibEnv_);
+        const float peak = std::max(std::abs(l), std::abs(r));
+        const bool above = peak > 0.25f * level * level;
+        const bool start = midi ? midiTriggered_.exchange(false) : (above && vibEnv_ < 0.5f * peak);
+        vibEnv_ = std::max(peak, 0.999f * vibEnv_);
+        if (start) vibRampSamples_ = 0.0f;
+        else vibRampSamples_ = std::min(vibRampSamples_ + 1.0f, delay + rise);
+        const float ramp = std::clamp((vibRampSamples_ - delay) / rise, 0.0f, 1.0f);
 
-        float onsetSamples = std::max(1.0f, vibDelay * 0.001f * sr);
-        vibRampSamples_ = std::min(vibRampSamples_ + 1.0f, onsetSamples * 2.0f);
-        float ramp01 = std::clamp((vibRampSamples_ - onsetSamples * 0.5f) / onsetSamples, 0.0f, 1.0f);
-
-        float curSpeed = 0.5f + ramp01 * (maxSpeed - 0.5f);
-        float curDepth = ramp01 * maxDepth;
-
-        lfoBank_.setLfoFrequency(0, curSpeed);
+        lfoBank_.setLfoFrequency(0, speed);
         lfoBank_.tick(sr);
 
         dram_.writeStereo(l, r);
-        float dlyMs = baseDly + lfoBank_.getOutput(0).bipolar * (baseDly * 0.7f * curDepth);
-        float samples = DramBuffer::msToSamples(dlyMs, sr);
+        constexpr float kBaseMs = 2.5f;
+        const float dlyMs = kBaseMs + lfoBank_.getOutput(0).bipolar * (kBaseMs * 0.7f * depth * ramp);
+        const float samples = DramBuffer::msToSamples(dlyMs, sr);
         l = dram_.readL(samples);
         r = dram_.readR(samples);
         dram_.advanceWriteHead();
@@ -361,8 +283,9 @@ private:
         const float fbR     = std::clamp(p[3], -99.0f, 99.0f) * 0.0095f;
         const float highDamp = std::clamp(p[4], 0.1f, 1.0f);
 
-        float tapL = dram_.readL(DramBuffer::msToSamples(dlyL_ms, sr));
-        float tapR = dram_.readR(DramBuffer::msToSamples(dlyR_ms, sr));
+        // The converters add their own delay, so take it out of the programmed time
+        float tapL = dram_.readL(DramBuffer::msToSamples(dlyL_ms, sr) - latencyTicks_);
+        float tapR = dram_.readR(DramBuffer::msToSamples(dlyR_ms, sr) - latencyTicks_);
 
         // 1-pole high-frequency damping filter inside the delay feedback loop (HIGH = 0.1 dark .. 1.0 bright)
         float dampCoeff = 0.12f + 0.86f * highDamp;
@@ -382,6 +305,9 @@ private:
     }
 
     DramBuffer dram_;
+    decoded::Symphonic symphonic_;
+    float latencyTicks_ = 0.0f;
+    std::atomic<bool> midiTriggered_{false};
     Ym3807LfoBank lfoBank_;
     RamModel ramModel_ = RamModel::Spx90_MkI;
 

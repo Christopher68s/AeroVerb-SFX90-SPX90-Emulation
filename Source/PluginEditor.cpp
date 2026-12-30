@@ -759,7 +759,7 @@ void AeroFX90AudioProcessorEditor::resized() {
     modPad.removeFromTop(10);
 
     auto knobRow = modPad.removeFromTop(154);
-    const int numCols = 10;
+    const int numCols = aero::kMaxProgramParams + 2;   // program knobs, balance, output
     const int colW = knobRow.getWidth() / numCols;
 
     for (int i = 0; i < aero::kMaxProgramParams; ++i) {

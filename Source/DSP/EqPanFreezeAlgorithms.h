@@ -2,6 +2,7 @@
 
 #include "Spx90Types.h"
 #include "ConverterEngine.h"
+#include "Spx90Decoded.h"
 #include "Ym3807LfoBank.h"
 #include <vector>
 #include <array>
@@ -26,7 +27,6 @@ public:
 
     void reset() {
         hpf_.reset();
-        lowShelf_.reset();
         midPeak_.reset();
         highPeak_.reset();
         lpf_.reset();
@@ -40,10 +40,13 @@ public:
         std::fill(lookaheadBufR_.begin(), lookaheadBufR_.end(), 0.0f);
         lookaheadWrite_ = 0;
 
-        gateState_ = GateState::Idle;
-        gateEnv_ = 0.0f;
-        gateTimerSamples_ = 0.0f;
         compEnv_ = 0.0f;
+        sinceTrigger_ = 1.0e9f;
+        adr_ = {};
+        pan_ = {};
+        eqDelayL_.clear();
+        eqDelayR_.clear();
+        freezeCountdown_ = -1;
 
         isRecordingFreeze_ = false;
         hasFrozenAudio_ = false;
@@ -99,40 +102,43 @@ public:
     }
 
 private:
-    enum class GateState { Idle, Attack, Hold, Release };
-
-    // #30 PARAMETRIC EQ
+    // #30: [0] HPF, [1] Mid Freq, [2] Mid G, [3] Mid Q, [4] Hi Freq, [5] Hi G, [6] Hi Q, [7] LPF, [8] Delay
     void processParametricEq(const std::array<float, kMaxProgramParams>& p,
                              float& l, float& r, float sr) {
         const float hpfFreq  = std::clamp(p[0], 20.0f, 1000.0f);
-        const float lowGain  = std::clamp(p[1], -15.0f, 15.0f);
-        const float midFreq  = std::clamp(p[2], 315.0f, 4000.0f);
-        const float midGain  = std::clamp(p[3], -15.0f, 15.0f);
-        const float midQ     = std::clamp(p[4], 0.5f, 5.0f);
-        const float highFreq = std::clamp(p[5], 800.0f, 11000.0f);
-        const float highGain = std::clamp(p[6], -15.0f, 15.0f);
+        const float midFreq  = std::clamp(p[1], 315.0f, 4000.0f);
+        const float midGain  = std::clamp(p[2], -15.0f, 15.0f);
+        const float midQ     = std::clamp(p[3], 0.5f, 5.0f);
+        const float highFreq = std::clamp(p[4], 800.0f, 11000.0f);
+        const float highGain = std::clamp(p[5], -15.0f, 15.0f);
+        const float highQ    = std::clamp(p[6], 0.5f, 5.0f);
         const float lpfFreq  = std::clamp(p[7], 1000.0f, 12000.0f);
+        const float delayMs  = std::clamp(p[8], 0.1f, 500.0f);
 
         if (hpfFreq > 25.0f) {
             hpf_.setHighPass(sr, hpfFreq, 0.707);
             hpf_.processStereo(l, r);
-        }
-        if (std::abs(lowGain) > 0.1f) {
-            lowShelf_.setLowShelf(sr, 120.0, lowGain);
-            lowShelf_.processStereo(l, r);
         }
         if (std::abs(midGain) > 0.1f) {
             midPeak_.setPeakingEq(sr, midFreq, midQ, midGain);
             midPeak_.processStereo(l, r);
         }
         if (std::abs(highGain) > 0.1f) {
-            highPeak_.setHighShelf(sr, highFreq, highGain);
+            highPeak_.setPeakingEq(sr, highFreq, highQ, highGain);
             highPeak_.processStereo(l, r);
         }
         if (lpfFreq < 11500.0f) {
             lpf_.setLowPass(sr, lpfFreq, 0.707);
             lpf_.processStereo(l, r);
         }
+        // 0.1 ms is the minimum setting and means no added delay
+        const float ticks = std::clamp((delayMs - 0.1f) * 0.001f * sr, 0.0f, 24000.0f);
+        eqDelayL_.write(l);
+        eqDelayR_.write(r);
+        l = eqDelayL_.readFrac(ticks);
+        r = eqDelayR_.readFrac(ticks);
+        eqDelayL_.advance();
+        eqDelayR_.advance();
     }
 
     // #27 AUTO PAN
@@ -166,58 +172,125 @@ private:
         }
     }
 
-    // #28 TRIGGERED PAN
-    void processTriggeredPan(const std::array<float, kMaxProgramParams>& p,
-                             float& l, float& r, float sr) {
-        const float trgLvl = std::clamp(p[0], 1.0f, 100.0f) * 0.006f;
-        const int dir      = std::clamp(static_cast<int>(std::round(p[1])), 0, 2);
-        const float atkMs  = std::clamp(p[2], 5.0f, 1000.0f);
-        const float holdMs = std::clamp(p[3], 5.0f, 1000.0f);
-        const float relMs  = std::clamp(p[4], 5.0f, 2000.0f);
-        const float depth  = std::clamp(p[5], 0.0f, 100.0f) * 0.01f;
-
-        updateAhrEnvelope(std::max(std::abs(l), std::abs(r)), trgLvl, atkMs, holdMs, relMs, sr);
-
-        float sweep = gateEnv_;
-        float panBipolar = 0.0f;
-        if (dir == 0) panBipolar = (2.0f * sweep - 1.0f) * depth;        // L -> R
-        else if (dir == 1) panBipolar = (1.0f - 2.0f * sweep) * depth;   // R -> L
-        else panBipolar = std::sin(sweep * 6.2831853f) * depth;          // L <-> R
-
-        float pan01 = 0.5f * (panBipolar + 1.0f);
-        float mono = 0.5f * (l + r);
-        l = mono * std::cos(pan01 * 1.5707963f) * 1.414f;
-        r = mono * std::sin(pan01 * 1.5707963f) * 1.414f;
+    // Trigger level to linear threshold. PROVISIONAL mapping.
+    static float triggerThreshold(float level) {
+        const float x = std::clamp(level, 1.0f, 100.0f) * 0.01f;
+        return 0.25f * x * x;
     }
 
-    // #18 ADR / NOISE GATE
-    void processAdrGate(const std::array<float, kMaxProgramParams>& p,
-                        float& l, float& r, float sr) {
-        const float trgLvl = std::clamp(p[0], 1.0f, 100.0f) * 0.006f;
-        const float trgDly = std::clamp(p[1], -100.0f, 100.0f);
-        const float atkMs  = std::clamp(p[2], 5.0f, 2000.0f);
-        const float holdMs = std::clamp(p[3], 5.0f, 2000.0f);
-        const float relMs  = std::clamp(p[4], 5.0f, 2000.0f);
-        const bool midiTrg = (p[5] >= 0.5f);
-
-        // Negative Trg Delay: delay audio path (lookahead). Positive Trg Delay: delay sidechain trigger.
+    // Shared trigger path: negative TRG DELAY delays the audio (look-ahead), positive delays the
+    // trigger, and MASK blocks a new trigger for that long after the last one.
+    bool detectTrigger(float& l, float& r, float level, float trgDlyMs, float maskMs, bool midi, float sr,
+                       bool& held) {
+        const float d = std::clamp(trgDlyMs, -100.0f, 100.0f);
         lookaheadBufL_[lookaheadWrite_] = l;
         lookaheadBufR_[lookaheadWrite_] = r;
-        int audioDlySamples = (trgDly < 0.0f) ? static_cast<int>(std::clamp(-trgDly, 0.0f, 100.0f) * 0.001f * sr) : 0;
-        int trigDlySamples  = (trgDly > 0.0f) ? static_cast<int>(std::clamp( trgDly, 0.0f, 100.0f) * 0.001f * sr) : 0;
-        size_t audioReadIdx = (lookaheadWrite_ - static_cast<size_t>(audioDlySamples)) & kLookaheadMask;
-        size_t trigReadIdx  = (lookaheadWrite_ - static_cast<size_t>(trigDlySamples))  & kLookaheadMask;
+        const auto audioDly = static_cast<size_t>(std::max(0.0f, -d) * 0.001f * sr);
+        const auto trigDly  = static_cast<size_t>(std::max(0.0f, d) * 0.001f * sr);
+        const size_t audioIdx = (lookaheadWrite_ - audioDly) & kLookaheadMask;
+        const size_t trigIdx  = (lookaheadWrite_ - trigDly) & kLookaheadMask;
         lookaheadWrite_ = (lookaheadWrite_ + 1) & kLookaheadMask;
 
-        float detSig = std::max(std::abs(lookaheadBufL_[trigReadIdx]), std::abs(lookaheadBufR_[trigReadIdx]));
-        if (midiTrg) {
-            detSig = midiTriggered_.load(std::memory_order_relaxed) ? 1.0f : 0.0f;
+        const float det = std::max(std::abs(lookaheadBufL_[trigIdx]), std::abs(lookaheadBufR_[trigIdx]));
+        held = !midi && det > triggerThreshold(level);
+        const bool wants = midi ? midiTriggered_.load(std::memory_order_relaxed) : held;
+        l = lookaheadBufL_[audioIdx];
+        r = lookaheadBufR_[audioIdx];
+
+        sinceTrigger_ = std::min(sinceTrigger_ + 1.0f, 1.0e9f);
+        if (wants && sinceTrigger_ >= std::clamp(maskMs, 1.0f, 30000.0f) * 0.001f * sr) {
+            sinceTrigger_ = 0.0f;
+            return true;
+        }
+        return false;
+    }
+
+    static float stepFor(float ms, float sr) {
+        return 1.0f / std::max(1.0f, std::clamp(ms, 1.0f, 32000.0f) * 0.001f * sr);
+    }
+
+    struct Envelope {
+        int stage = 0;          // 0 idle, 1 attack, 2 decay / pan, 3 hold, 4 release
+        float value = 0.0f;
+        float position = 0.0f;
+        float timer = 0.0f;
+    };
+
+    // #28: [0] Trg Level, [1] Trg Delay, [2] Mask, [3] Attack, [4] Panning, [5] Release,
+    //      [6] Direction, [7] L/R Balance, [8] MIDI
+    // PROVISIONAL behaviour: from the resting position (L/R Balance) move to the start side in ATTACK,
+    // sweep across in PANNING, return to rest in RELEASE.
+    void processTriggeredPan(const std::array<float, kMaxProgramParams>& p,
+                             float& l, float& r, float sr) {
+        bool held = false;
+        if (detectTrigger(l, r, p[0], p[1], p[2], p[8] >= 0.5f, sr, held)) {
+            pan_.stage = 1;
+            pan_.value = 0.0f;
+        }
+        const int dir = std::clamp(static_cast<int>(std::round(p[6])), 0, 2);
+        const float rest = std::clamp(p[7], 0.0f, 100.0f) * 0.01f;
+        const float from = (dir == 1) ? 1.0f : 0.0f;
+        const float to = 1.0f - from;
+
+        float pos = rest;
+        if (pan_.stage == 1) {
+            pan_.value += stepFor(p[3], sr);
+            pos = rest + (from - rest) * std::min(1.0f, pan_.value);
+            if (pan_.value >= 1.0f) { pan_.stage = 2; pan_.value = 0.0f; }
+        } else if (pan_.stage == 2) {
+            pan_.value += stepFor(p[4], sr);
+            const float x = std::min(1.0f, pan_.value);
+            // L<->R goes across and back
+            pos = (dir == 2) ? from + (to - from) * (1.0f - std::abs(2.0f * x - 1.0f)) : from + (to - from) * x;
+            if (pan_.value >= 1.0f) { pan_.stage = 4; pan_.value = 0.0f; pan_.position = pos; }
+        } else if (pan_.stage == 4) {
+            pan_.value += stepFor(p[5], sr);
+            pos = pan_.position + (rest - pan_.position) * std::min(1.0f, pan_.value);
+            if (pan_.value >= 1.0f) pan_.stage = 0;
         }
 
-        updateAhrEnvelope(detSig, trgLvl, atkMs, holdMs, relMs, sr);
+        const float mono = 0.5f * (l + r);
+        l = mono * std::cos(pos * 1.5707963f) * 1.414f;
+        r = mono * std::sin(pos * 1.5707963f) * 1.414f;
+    }
 
-        l = lookaheadBufL_[audioReadIdx] * gateEnv_;
-        r = lookaheadBufR_[audioReadIdx] * gateEnv_;
+    // #18: [0] Trg Level, [1] Trg Delay, [2] Mask, [3] Attack, [4] Decay, [5] Decay Level,
+    //      [6] Hold, [7] Release, [8] MIDI
+    void processAdrGate(const std::array<float, kMaxProgramParams>& p,
+                        float& l, float& r, float sr) {
+        bool held = false;
+        if (detectTrigger(l, r, p[0], p[1], p[2], p[8] >= 0.5f, sr, held)) {
+            if (adr_.stage == 0 || adr_.stage == 4) adr_.stage = 1;
+        }
+        const float level = std::clamp(p[5], 0.0f, 100.0f) * 0.01f;
+        const float holdSamples = std::clamp(p[6], 1.0f, 32000.0f) * 0.001f * sr;
+        switch (adr_.stage) {
+            case 1:
+                adr_.value += stepFor(p[3], sr);
+                if (adr_.value >= 1.0f) { adr_.value = 1.0f; adr_.stage = 2; }
+                break;
+            case 2:
+                adr_.value -= stepFor(p[4], sr) * (1.0f - level);
+                if (adr_.value <= level + 1.0e-6f || level >= 1.0f) {
+                    adr_.value = level;
+                    adr_.stage = 3;
+                    adr_.timer = holdSamples;
+                }
+                break;
+            case 3:
+                if (held) adr_.timer = holdSamples;
+                else if ((adr_.timer -= 1.0f) <= 0.0f) adr_.stage = 4;
+                break;
+            case 4:
+                adr_.value -= stepFor(p[7], sr);
+                if (adr_.value <= 0.0f) { adr_.value = 0.0f; adr_.stage = 0; }
+                break;
+            default:
+                adr_.value = 0.0f;
+                break;
+        }
+        l *= adr_.value;
+        r *= adr_.value;
     }
 
     // #19 COMPRESSOR
@@ -256,21 +329,27 @@ private:
         r = std::clamp(lookaheadBufR_[audioReadIdx] * gain * makeup, -1.0f, 1.0f);
     }
 
-    // #25 FREEZE A & #26 FREEZE B
+    // #25 FREEZE A: [0] Rec Mode, [1] Trg Delay, [2] Start, [3] End, [4] Input Trg, [5] Manual Trg
+    // #26 FREEZE B: [0] Rec Mode, [1] Trg Delay, [2] Pitch, [3] Fine, [4] Base Key, [5] Manual Trg
     void processFreeze(bool isFreezeB,
                        const std::array<float, kMaxProgramParams>& p,
                        float& l, float& r, float sr) {
         const float ramScale = (ramModel_ == RamModel::Spx90_MkII) ? 4.0f : 1.0f;
         const bool autoMode  = (p[0] >= 0.5f);
-        const float trgLvl   = std::clamp(p[1], 1.0f, 100.0f) * 0.005f;
+        const float trgDly   = std::clamp(p[1], -100.0f, 100.0f);
+        const bool inputTrg  = !isFreezeB && p[4] >= 0.5f;
         const bool manualTrg = (p[5] >= 0.5f);
+
+        // A negative trigger delay records audio from just before the trigger
+        lookaheadBufL_[lookaheadWrite_] = l;
+        lookaheadBufR_[lookaheadWrite_] = r;
+        const size_t preRoll = (lookaheadWrite_ - static_cast<size_t>(std::max(0.0f, -trgDly) * 0.001f * sr)) & kLookaheadMask;
+        lookaheadWrite_ = (lookaheadWrite_ + 1) & kLookaheadMask;
 
         size_t maxBufSamples = static_cast<size_t>(std::min<double>(kMaxFreezeSamples - 2, 0.500 * ramScale * sr));
         size_t startIdx = 0;
         size_t endIdx = maxBufSamples;
-
         float pitchRatio = 1.0f;
-        float fbGain = 0.0f;
 
         if (!isFreezeB) {
             float startMs = std::clamp(p[2], 0.0f, 450.0f) * ramScale;
@@ -278,7 +357,6 @@ private:
             if (endMs <= startMs + 5.0f) endMs = startMs + 10.0f;
             startIdx = std::min(maxBufSamples - 16, static_cast<size_t>(startMs * 0.001f * sr));
             endIdx   = std::clamp(static_cast<size_t>(endMs * 0.001f * sr), startIdx + 16, maxBufSamples);
-            fbGain   = std::clamp(p[4], 0.0f, 99.0f) * 0.01f;
         } else {
             float semi = std::clamp(p[2], -12.0f, 12.0f);
             float fine = std::clamp(p[3], -100.0f, 100.0f);
@@ -293,19 +371,20 @@ private:
 
         float peak = std::max(std::abs(l), std::abs(r));
         const bool midiTrig = midiTriggered_.load(std::memory_order_relaxed);
-        bool trigEdge = (manualTrg && !prevManualTrig_) || midiTrig ||
-                        (autoMode && !isRecordingFreeze_ && !hasFrozenAudio_ && peak > trgLvl);
+        const bool trigger = (manualTrg && !prevManualTrig_) || midiTrig ||
+                             (inputTrg && autoMode && !isRecordingFreeze_ && !hasFrozenAudio_ && peak > 0.06f);
         prevManualTrig_ = manualTrg;
+        if (trigger) freezeCountdown_ = static_cast<int>(std::max(0.0f, trgDly) * 0.001f * sr);
 
-        if (trigEdge) {
+        if (freezeCountdown_ >= 0 && freezeCountdown_-- == 0) {
             isRecordingFreeze_ = true;
             freezeWriteIdx_ = 0;
             freezeReadPos_ = static_cast<double>(startIdx);
         }
 
         if (isRecordingFreeze_) {
-            freezeBufL_[freezeWriteIdx_] = l + freezeBufL_[freezeWriteIdx_] * fbGain;
-            freezeBufR_[freezeWriteIdx_] = r + freezeBufR_[freezeWriteIdx_] * fbGain;
+            freezeBufL_[freezeWriteIdx_] = lookaheadBufL_[preRoll];
+            freezeBufR_[freezeWriteIdx_] = lookaheadBufR_[preRoll];
             ++freezeWriteIdx_;
             if (freezeWriteIdx_ >= endIdx) {
                 isRecordingFreeze_ = false;
@@ -332,46 +411,7 @@ private:
         }
     }
 
-    void updateAhrEnvelope(float detSig, float thresh, float atkMs, float holdMs, float relMs, float sr) {
-        if ((detSig > thresh || midiTriggered_.load(std::memory_order_relaxed)) &&
-            (gateState_ == GateState::Idle || gateState_ == GateState::Release)) {
-            gateState_ = GateState::Attack;
-        }
-
-        switch (gateState_) {
-            case GateState::Idle:
-                gateEnv_ = 0.0f;
-                break;
-            case GateState::Attack: {
-                float step = 1.0f / std::max(1.0f, atkMs * 0.001f * sr);
-                gateEnv_ += step;
-                if (gateEnv_ >= 1.0f) {
-                    gateEnv_ = 1.0f;
-                    gateState_ = GateState::Hold;
-                    gateTimerSamples_ = holdMs * 0.001f * sr;
-                }
-                break;
-            }
-            case GateState::Hold:
-                gateEnv_ = 1.0f;
-                gateTimerSamples_ -= 1.0f;
-                if (gateTimerSamples_ <= 0.0f && detSig <= thresh) {
-                    gateState_ = GateState::Release;
-                }
-                break;
-            case GateState::Release: {
-                float step = 1.0f / std::max(1.0f, relMs * 0.001f * sr);
-                gateEnv_ -= step;
-                if (gateEnv_ <= 0.0f) {
-                    gateEnv_ = 0.0f;
-                    gateState_ = GateState::Idle;
-                }
-                break;
-            }
-        }
-    }
-
-    BiquadFilter hpf_{}, lowShelf_{}, midPeak_{}, highPeak_{}, lpf_{};
+    BiquadFilter hpf_{}, midPeak_{}, highPeak_{}, lpf_{};
     BiquadFilter panLowEq_{}, panHighEq_{};
     Ym3807LfoBank lfo_;
 
@@ -381,9 +421,10 @@ private:
     std::vector<float> lookaheadBufR_;
     size_t lookaheadWrite_ = 0;
 
-    GateState gateState_ = GateState::Idle;
-    float gateEnv_ = 0.0f;
-    float gateTimerSamples_ = 0.0f;
+    float sinceTrigger_ = 1.0e9f;
+    Envelope adr_{}, pan_{};
+    decoded::DelayLine eqDelayL_{24000}, eqDelayR_{24000};
+    int freezeCountdown_ = -1;
     float compEnv_ = 0.0f;
 
     bool isRecordingFreeze_ = false;

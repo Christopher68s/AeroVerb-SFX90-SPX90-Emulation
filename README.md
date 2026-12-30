@@ -22,7 +22,7 @@ Faithful JUCE/C++ emulation of the **1985 Yamaha SPX90 / SPX90II Digital Multi-E
   - **Freeze (`FREEZE A/B`), Pan (`AUTO PAN`, `TRIGGERED PAN`), and `PARAMETRIC EQ`**
 - **Dual-Mode Fixed-Size GUI (`1170 px` Wide):**
   - **Authentic 1985 1U Rack Panel (`1170 × 214 px`):** Glossy Studio Retro-Fi faceplate (cached to an image at the current display scale), smoked-acrylic display window (`AeroVerb / DSX90`), slanted red 7-segment LED memory display, 5×7 dot-matrix LCD, 7-bar LED input meter, Digital Symphony Instruments `.mfr` logo, and tactile sculpted push-buttons (`#1~#30 READ ONLY` protection when storing to ROM).
-  - **Animated `STUDIO VIEW ▼ / ▲` Console Drawer (`1170 × 604 px`):** Smooth 60 FPS gliding drawer with 8 auto-binding, DAW-automatable parameter rotary knobs (`param1`–`param8`), converter controls, and the **Multi-Chain Routing Matrix** (`MOD -> PITCH -> DELAY -> REVERB`).
+  - **Animated `STUDIO VIEW ▼ / ▲` Console Drawer (`1170 × 604 px`):** Smooth 60 FPS gliding drawer with 9 auto-binding, DAW-automatable parameter rotary knobs (`param1`–`param9`), converter controls, and the **Multi-Chain Routing Matrix** (`MOD -> PITCH -> DELAY -> REVERB`).
 - **Real-time safe audio thread:** cached parameter pointers, no allocation or blocking locks in `processBlock` (`try_lock` + snapshot fallback), MIDI Program Change applied via `AsyncUpdater`, sample-rate-independent smoothing / duck / meter decay, NaN/Inf output guard, and a host tail length that follows the current Rev Time.
 - **Session persistence:** APVTS + active slot + edited working params + all 60 User RAM slots (`#31–#90`).
 

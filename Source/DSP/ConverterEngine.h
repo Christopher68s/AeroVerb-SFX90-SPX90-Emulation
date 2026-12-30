@@ -145,6 +145,87 @@ struct BiquadFilter {
     }
 };
 
+// 48-tap Blackman-windowed sinc, used to sample and rebuild at exact fractional instants.
+class SincTable {
+public:
+    static constexpr int kTaps = 48;
+    static constexpr int kPhases = 512;
+    static constexpr int kHistory = 64;       // power of two >= kTaps
+    static constexpr int kCentre = 23;        // group delay in samples of the buffer being read
+
+    static const SincTable& instance() {
+        static const SincTable t;
+        return t;
+    }
+
+    // Returns the signal (23 + f) samples behind the newest entry, 0 <= f <= 1.
+    float read(const std::array<float, kHistory>& h, int newest, double f) const {
+        const double pos = std::clamp(f, 0.0, 1.0) * kPhases;
+        const int i = std::min(kPhases - 1, static_cast<int>(pos));
+        const float a = static_cast<float>(pos - i);
+        float sum = 0.0f;
+        for (int j = 0; j < kTaps; ++j) {
+            const float k = k_[i][j] + a * (k_[i + 1][j] - k_[i][j]);
+            sum += h[static_cast<size_t>((newest - j) & (kHistory - 1))] * k;
+        }
+        return sum;
+    }
+
+private:
+    SincTable() {
+        constexpr double kPi = 3.14159265358979323846;
+        for (int p = 0; p <= kPhases; ++p) {
+            const double f = static_cast<double>(p) / kPhases;
+            double w = 0.0;
+            std::array<double, kTaps> row{};
+            for (int j = 0; j < kTaps; ++j) {
+                const double x = j - (kCentre + f), u = x / 24.0;
+                if (std::fabs(u) >= 1.0) continue;
+                const double sn = std::fabs(x) < 1e-9 ? 1.0 : std::sin(kPi * x) / (kPi * x);
+                row[j] = sn * (0.42 + 0.5 * std::cos(kPi * u) + 0.08 * std::cos(2.0 * kPi * u));
+                w += row[j];
+            }
+            for (int j = 0; j < kTaps; ++j) k_[p][j] = static_cast<float>(row[j] / w);
+        }
+    }
+    float k_[kPhases + 1][kTaps]{};
+};
+
+// First-order (1 + s/wz) / (1 + s/wp), bilinear transform with prewarped corners.
+struct FirstOrderShelf {
+    float b0 = 1.0f, b1 = 0.0f, a1 = 0.0f;
+    std::array<float, 2> x1{}, y1{};
+    void set(double sr, double zeroHz, double poleHz) {
+        constexpr double kPi = 3.14159265358979323846;
+        const double kz = 1.0 / std::tan(kPi * std::min(zeroHz, sr * 0.45) / sr);
+        const double kp = 1.0 / std::tan(kPi * std::min(poleHz, sr * 0.45) / sr);
+        b0 = static_cast<float>((1.0 + kz) / (1.0 + kp));
+        b1 = static_cast<float>((1.0 - kz) / (1.0 + kp));
+        a1 = static_cast<float>((1.0 - kp) / (1.0 + kp));
+    }
+    void reset() { x1.fill(0.0f); y1.fill(0.0f); }
+    float process(int ch, float x) {
+        const float y = b0 * x + b1 * x1[ch] - a1 * y1[ch];
+        x1[ch] = x;
+        y1[ch] = y;
+        return y;
+    }
+};
+
+// First-order DC blocker in double precision (a float biquad this low adds audible roundoff)
+struct DcBlocker {
+    double r = 0.999;
+    std::array<double, 2> x1{}, y1{};
+    void set(double sr, double cutoffHz) { r = std::exp(-6.283185307179586 * cutoffHz / sr); }
+    void reset() { x1.fill(0.0); y1.fill(0.0); }
+    float process(int ch, float x) {
+        const double y = 0.5 * (1.0 + r) * (x - x1[ch]) + r * y1[ch];
+        x1[ch] = x;
+        y1[ch] = y;
+        return static_cast<float>(y);
+    }
+};
+
 class ConverterEngine {
 public:
     static constexpr double kDefaultInternalClockHz = 31250.0;
@@ -160,7 +241,10 @@ public:
         for (auto& f : aaFilters_) f.reset();
         for (auto& f : recFilters_) f.reset();
         dcBlockerIn_.reset();
-        dcBlockerOut_.reset();
+        preEmphasis_.reset();
+        deEmphasis_.reset();
+        inL_.fill(0.0f); inR_.fill(0.0f); outL_.fill(0.0f); outR_.fill(0.0f);
+        inPos_ = outPos_ = outNew_ = 0;
         phaseAccumulator_ = 0.0;
         prevDspOutL_ = currDspOutL_ = 0.0f;
         prevDspOutR_ = currDspOutR_ = 0.0f;
@@ -179,6 +263,7 @@ public:
             updateFilters();
         }
         converterDriveLinear_ = std::pow(10.0f, std::clamp(converterDriveDb, -12.0f, 18.0f) / 20.0f);
+        satK_ = 0.22f * std::clamp(converterDriveDb / 6.0f, 0.0f, 1.0f);
         noiseFloorLinear_ = (noiseFloorDb <= -115.0f) ? 0.0f : std::pow(10.0f, std::clamp(noiseFloorDb, -120.0f, -40.0f) / 20.0f);
         hiFiBypass_ = hiFiBypass;
     }
@@ -194,11 +279,13 @@ public:
         }
         // Soft saturation x / (1 + k x^2) peaks at |x| = 1/sqrt(k) and folds back beyond it,
         // so hold the input at that peak to keep the curve monotonic (it is hard-clamped below).
-        constexpr float kSatK = 0.22f;
-        constexpr float kSatPeakIn = 2.13200716f; // 1 / sqrt(kSatK)
-        const float mag = std::min(std::abs(driven), kSatPeakIn);
-        const float held = std::copysign(mag, driven);
-        float sat = held / (1.0f + kSatK * held * held);
+        // Inactive at 0 dB drive and below; fades in fully by +6 dB.
+        float sat = driven;
+        if (satK_ > 0.0f) {
+            const float mag = std::min(std::abs(driven), 1.0f / std::sqrt(satK_));
+            const float held = std::copysign(mag, driven);
+            sat = held / (1.0f + satK_ * held * held);
+        }
         sat = std::clamp(sat, -1.0f, 0.999969f);
 
         return quantizeWord(sat);
@@ -243,13 +330,14 @@ public:
     // Process one host sample frame; invokes dspTickCallback(float& l, float& r) at 31.25 kHz
     template <typename DspTickFn>
     inline void processSampleFrame(float& l, float& r, DspTickFn&& dspTick) {
-        // 20 Hz input DC / subsonic high-pass filter
-        dcBlockerIn_.processStereo(l, r);
+        // Input DC blocker. One filter only, so the response stays flat down to 20 Hz.
+        l = dcBlockerIn_.process(0, l);
+        r = dcBlockerIn_.process(1, r);
+
+        const double step = internalClockHz_ / hostSampleRate_;
 
         if (hiFiBypass_) {
-            // In Hi-Fi bypass mode, still run DSP at internal clock ratio for authentic delay times,
-            // or tick directly scaled
-            const double step = internalClockHz_ / hostSampleRate_;
+            // No converter modelling: the DSP still ticks at the internal clock so delay times hold.
             phaseAccumulator_ += step;
             while (phaseAccumulator_ >= 1.0) {
                 phaseAccumulator_ -= 1.0;
@@ -261,52 +349,50 @@ public:
                 currDspOutL_ = dl;
                 currDspOutR_ = dr;
             }
-            float frac = static_cast<float>(phaseAccumulator_);
+            const float frac = static_cast<float>(phaseAccumulator_);
             l = prevDspOutL_ + frac * (currDspOutL_ - prevDspOutL_);
             r = prevDspOutR_ + frac * (currDspOutR_ - prevDspOutR_);
             return;
         }
 
-        // 1. Steep 6th-order 12 kHz Anti-Aliasing filter (3 cascaded biquads with Chebyshev-like Q)
-        for (auto& f : aaFilters_) {
-            f.processStereo(l, r);
-        }
+        // Pre-emphasis, with headroom so a -6 dBFS tone does not clip at any frequency
+        l = preEmphasis_.process(0, l) * kEmphasisPad;
+        r = preEmphasis_.process(1, r) * kEmphasisPad;
 
-        // 2. Sample-and-Hold Downsampler to 31.25 kHz internal clock
-        const double step = internalClockHz_ / hostSampleRate_;
+        for (auto& f : aaFilters_) f.processStereo(l, r);
+
+        const auto& sinc = SincTable::instance();
+        inL_[inPos_] = l;
+        inR_[inPos_] = r;
+        const int inNew = inPos_;
+        inPos_ = (inPos_ + 1) & (SincTable::kHistory - 1);
+
         phaseAccumulator_ += step;
         while (phaseAccumulator_ >= 1.0) {
             phaseAccumulator_ -= 1.0;
-            prevDspOutL_ = currDspOutL_;
-            prevDspOutR_ = currDspOutR_;
-
-            // A/D Quantization
-            float ql = adcStage(l);
-            float qr = adcStage(r);
-
-            // Execute YM3804 / YM3807 DSP tick at 31.25 kHz
+            const double late = phaseAccumulator_ / step;   // host samples since the true instant
+            float ql = adcStage(sinc.read(inL_, inNew, late));
+            float qr = adcStage(sinc.read(inR_, inNew, late));
             dspTick(ql, qr);
-
-            // D/A Quantization
-            currDspOutL_ = dacStage(ql);
-            currDspOutR_ = dacStage(qr);
+            outL_[outPos_] = dacStage(ql);
+            outR_[outPos_] = dacStage(qr);
+            outNew_ = outPos_;
+            outPos_ = (outPos_ + 1) & (SincTable::kHistory - 1);
         }
 
-        // 3. DAC Sample-and-Hold + linear reconstruction blend
-        float frac = static_cast<float>(phaseAccumulator_);
-        // Blend 65% zero-order hold staircase + 35% linear for authentic DAC S&H image energy before reconstruction filter
-        float zohL = currDspOutL_;
-        float zohR = currDspOutR_;
-        float linL = prevDspOutL_ + frac * (currDspOutL_ - prevDspOutL_);
-        float linR = prevDspOutR_ + frac * (currDspOutR_ - prevDspOutR_);
-        l = 0.65f * zohL + 0.35f * linL;
-        r = 0.65f * zohR + 0.35f * linR;
+        l = sinc.read(outL_, outNew_, 1.0 - phaseAccumulator_);
+        r = sinc.read(outR_, outNew_, 1.0 - phaseAccumulator_);
 
-        // 4. Steep 6th-order 12 kHz Reconstruction Low-Pass Filter + 20 Hz Output High-Pass
-        for (auto& f : recFilters_) {
-            f.processStereo(l, r);
-        }
-        dcBlockerOut_.processStereo(l, r);
+        for (auto& f : recFilters_) f.processStereo(l, r);
+
+        l = deEmphasis_.process(0, l) / kEmphasisPad;
+        r = deEmphasis_.process(1, r) / kEmphasisPad;
+    }
+
+    // Delay through the converter pair, in internal-clock samples.
+    float latencyTicks() const {
+        if (hiFiBypass_) return 0.0f;
+        return static_cast<float>(SincTable::kCentre * (internalClockHz_ / hostSampleRate_ + 1.0) + 1.0);
     }
 
     bool consumeOverflowFlag() {
@@ -322,14 +408,17 @@ private:
         // Cutoff scales proportionally if user underclocks/overclocks the 31.25 kHz clock
         const double cutoff = std::min(kDefaultAntiAliasCutoffHz * (internalClockHz_ / kDefaultInternalClockHz),
                                        hostSampleRate_ * 0.45);
-        // 6th-order Butterworth/Chebyshev-style Q values for steep 36 dB/oct rolloff at 12 kHz
-        constexpr std::array<double, 3> kQs = {0.54, 0.80, 2.15};
+        // 6th-order Butterworth: flat passband, 36 dB/oct above 12 kHz
+        constexpr std::array<double, 3> kQs = {0.51763809, 0.70710678, 1.93185165};
         for (size_t i = 0; i < 3; ++i) {
             aaFilters_[i].setLowPass(hostSampleRate_, cutoff, kQs[i]);
             recFilters_[i].setLowPass(hostSampleRate_, cutoff, kQs[i]);
         }
-        dcBlockerIn_.setHighPass(hostSampleRate_, 20.0, 0.707);
-        dcBlockerOut_.setHighPass(hostSampleRate_, 20.0, 0.707);
+        dcBlockerIn_.set(hostSampleRate_, 8.0);
+        // Corner frequencies as read from the schematic by the SPX90II for Max project
+        preEmphasis_.set(hostSampleRate_, 3092.0, 10281.0);
+        deEmphasis_.set(hostSampleRate_, 10696.0, 3128.0);
+        SincTable::instance();   // build the table off the audio thread
     }
 
     inline float nextWhiteNoise() {
@@ -355,8 +444,12 @@ private:
 
     std::array<BiquadFilter, 3> aaFilters_{};
     std::array<BiquadFilter, 3> recFilters_{};
-    BiquadFilter dcBlockerIn_{};
-    BiquadFilter dcBlockerOut_{};
+    DcBlocker dcBlockerIn_{};
+    FirstOrderShelf preEmphasis_{}, deEmphasis_{};
+    static constexpr float kEmphasisPad = 0.70710678f;
+    std::array<float, SincTable::kHistory> inL_{}, inR_{}, outL_{}, outR_{};
+    int inPos_ = 0, outPos_ = 0, outNew_ = 0;
+    float satK_ = 0.0f;
     uint32_t rngState_ = 0x19855090u;
 };
 
