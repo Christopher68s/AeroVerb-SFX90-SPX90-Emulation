@@ -12,8 +12,8 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Clone JUCE 8.0.4
-        run: git clone --depth 1 --branch 8.0.4 https://github.com/juce-framework/JUCE.git JUCE
+      - name: Clone JUCE 8.0.18
+        run: git clone --depth 1 --branch 8.0.18-security https://github.com/juce-framework/JUCE.git JUCE
       - name: Configure CMake
         run: cmake -B build -DCMAKE_BUILD_TYPE=Release
       - name: Build VST3, Standalone & DSP Tests
@@ -32,8 +32,8 @@ jobs:
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Clone JUCE 8.0.4
-        run: git clone --depth 1 --branch 8.0.4 https://github.com/juce-framework/JUCE.git JUCE
+      - name: Clone JUCE 8.0.18
+        run: git clone --depth 1 --branch 8.0.18-security https://github.com/juce-framework/JUCE.git JUCE
       - name: Configure CMake (Universal Binary arm64 + x86_64)
         run: cmake -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64"
       - name: Build AU, VST3, Standalone & DSP Tests

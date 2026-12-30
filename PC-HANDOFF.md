@@ -20,10 +20,10 @@ You need Git and Visual Studio with the "Desktop development with C++" workload 
 
    If the folder is already there: `git fetch`, `git switch feat/decoded-dsp`, `git pull`.
 
-2. Get JUCE, which is not stored in this repository (skip if a `JUCE` folder is there):
+2. Get JUCE, which is not stored in this repository (if a `JUCE` folder is there from before 30 December 2026, delete it first: it has an older VST3 toolkit):
 
    ```
-   git clone --depth 1 --branch 8.0.4 https://github.com/juce-framework/JUCE.git JUCE
+   git clone --depth 1 --branch 8.0.18-security https://github.com/juce-framework/JUCE.git JUCE
    ```
 
 3. In a "Developer Command Prompt for VS":

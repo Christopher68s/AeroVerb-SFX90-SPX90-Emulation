@@ -107,67 +107,48 @@ AeroHardwareLookAndFeel::AeroHardwareLookAndFeel() {
 }
 
 void AeroHardwareLookAndFeel::drawRotarySlider(juce::Graphics& g, int x, int y, int width, int height,
-                                               float sliderPos, float rotaryStartAngle,
-                                               float rotaryEndAngle, juce::Slider& slider) {
-    const float radius = static_cast<float>(juce::jmin(width / 2, height / 2)) - 8.0f;
+                                               float sliderPos, float /*rotaryStartAngle*/,
+                                               float /*rotaryEndAngle*/, juce::Slider& slider) {
+    // Every knob follows the original INPUT control: black body, raised bar grip
+    // and 11 marks spread over 300 degrees
+    const float r = static_cast<float>(juce::jmin(width / 2, height / 2)) - 9.0f;
+    const float k = r / 22.0f;
     const float centreX = static_cast<float>(x) + static_cast<float>(width) * 0.5f;
     const float centreY = static_cast<float>(y) + static_cast<float>(height) * 0.5f;
-    const float rx = centreX - radius;
-    const float ry = centreY - radius;
-    const float rw = radius * 2.0f;
-    const float angle = rotaryStartAngle + sliderPos * (rotaryEndAngle - rotaryStartAngle);
+    const float start = juce::MathConstants<float>::pi * 7.0f / 6.0f;
+    const float sweep = juce::MathConstants<float>::pi * 5.0f / 3.0f;
+    const float alpha = slider.isEnabled() ? 1.0f : 0.3f;
 
-    // 11 white radial tick marks around perimeter (matching SPX90 INPUT knob)
-    g.setColour(juce::Colour(0xffe8ecf0).withAlpha(slider.isEnabled() ? 1.0f : 0.3f));
+    g.setColour(juce::Colour(0xffe8ecf0).withAlpha(alpha));
     for (int i = 0; i <= 10; ++i) {
-        float t = static_cast<float>(i) / 10.0f;
-        float a = rotaryStartAngle + t * (rotaryEndAngle - rotaryStartAngle) - juce::MathConstants<float>::halfPi;
-        float r1 = radius + 2.5f;
-        float r2 = radius + 6.5f;
-        g.drawLine(centreX + std::cos(a) * r1, centreY + std::sin(a) * r1,
-                   centreX + std::cos(a) * r2, centreY + std::sin(a) * r2, 1.5f);
+        const float a = start + sweep * static_cast<float>(i) / 10.0f;
+        g.drawLine({ { centreX + std::sin(a) * (r + 3.5f), centreY - std::cos(a) * (r + 3.5f) },
+                     { centreX + std::sin(a) * (r + 8.0f), centreY - std::cos(a) * (r + 8.0f) } }, 1.8f);
     }
 
-    // Deep glossy drop shadow
-    g.setColour(juce::Colours::black.withAlpha(0.82f));
-    g.fillEllipse(rx + 2.0f, ry + 3.5f, rw, rw);
+    g.setColour(juce::Colours::black.withAlpha(0.6f));
+    g.fillEllipse(centreX - r + k, centreY - r + 2.5f * k, r * 2.0f, r * 2.0f);
+    juce::ColourGradient body(juce::Colour(0xff4a4e55), centreX, centreY - r,
+                              juce::Colour(0xff08090b), centreX, centreY + r, false);
+    body.addColour(0.35, juce::Colour(0xff1b1d21));
+    g.setGradientFill(body);
+    g.fillEllipse(centreX - r, centreY - r, r * 2.0f, r * 2.0f);
+    g.setColour(juce::Colour(0xff050607));
+    g.drawEllipse(centreX - r, centreY - r, r * 2.0f, r * 2.0f, k);
 
-    // Anodized satin-gloss black outer skirt with top specular highlight
-    juce::ColourGradient outerGrad(juce::Colour(0xff3e434c), centreX - radius * 0.6f, centreY - radius,
-                                   juce::Colour(0xff0e1014), centreX + radius * 0.6f, centreY + radius, false);
-    outerGrad.addColour(0.45, juce::Colour(0xff22262c));
-    g.setGradientFill(outerGrad);
-    g.fillEllipse(rx, ry, rw, rw);
-
-    // Metallic rim highlight
-    g.setColour(juce::Colour(0xff5a626e).withAlpha(0.75f));
-    g.drawEllipse(rx, ry, rw, rw, 1.2f);
-
-    // Glossy inner cap with specular dome reflection
-    const float innerR = radius * 0.76f;
-    juce::ColourGradient capGrad(juce::Colour(0xff323740), centreX, centreY - innerR,
-                                 juce::Colour(0xff121418), centreX, centreY + innerR, false);
-    capGrad.addColour(0.35, juce::Colour(0xff1e2228));
-    g.setGradientFill(capGrad);
-    g.fillEllipse(centreX - innerR, centreY - innerR, innerR * 2.0f, innerR * 2.0f);
-
-    // Top glossy crescent reflection on knob cap
-    juce::Path glossArc;
-    glossArc.addArc(centreX - innerR * 0.82f, centreY - innerR * 0.85f,
-                    innerR * 1.64f, innerR * 1.1f, -0.9f, 0.9f, true);
-    g.setColour(juce::Colours::white.withAlpha(0.14f));
-    g.strokePath(glossArc, juce::PathStrokeType(1.8f));
-
-    g.setColour(juce::Colour(0xff0a0c0e));
-    g.drawEllipse(centreX - innerR, centreY - innerR, innerR * 2.0f, innerR * 2.0f, 1.0f);
-
-    // Crisp pointer line near outer edge
-    juce::Path pointer;
-    const float pLen = radius * 0.44f;
-    const float pThick = 2.5f;
-    pointer.addRoundedRectangle(-pThick * 0.5f, -radius + 2.0f, pThick, pLen, 1.0f);
-    g.setColour(slider.isEnabled() ? juce::Colours::white : juce::Colour(0xff555a60));
-    g.fillPath(pointer, juce::AffineTransform::rotation(angle).translated(centreX, centreY));
+    // The bar lies along the pointer direction and turns with it
+    juce::Graphics::ScopedSaveState save(g);
+    const float angle = start + sweep * sliderPos;
+    g.addTransform(juce::AffineTransform::rotation(angle - juce::MathConstants<float>::halfPi, centreX, centreY));
+    const juce::Rectangle<float> bar(centreX - r + 0.5f, centreY - 8.0f * k, r * 2.0f - 1.0f, 16.0f * k);
+    juce::ColourGradient face(juce::Colour(0xffd5d9df), 0.0f, bar.getY(),
+                              juce::Colour(0xff15171a), 0.0f, bar.getBottom(), false);
+    face.addColour(0.3, juce::Colour(0xff7d838c));
+    face.addColour(0.55, juce::Colour(0xff2a2d32));
+    g.setGradientFill(face);
+    g.fillRoundedRectangle(bar, 2.5f * k);
+    g.setColour(juce::Colours::white.withAlpha(alpha));
+    g.fillRect(centreX + r - 13.0f * k, centreY - 1.3f * k, 12.0f * k, 2.6f * k);
 }
 
 void AeroHardwareLookAndFeel::drawButtonBackground(juce::Graphics& g, juce::Button& button,
@@ -838,12 +819,18 @@ void AeroFX90AudioProcessorEditor::resized() {
     // Centre this program's settings, followed by balance and output level
     int used = 2;
     for (bool active : slotActive_) used += active ? 1 : 0;
-    knobRow = knobRow.withSizeKeepingCentre(colW * used, knobRow.getHeight());
+    // Share the whole row between them; the cap keeps a short list together
+    const int pitch = juce::jmin(knobRow.getWidth() / used, 280);
+    knobRow = knobRow.withSizeKeepingCentre(pitch * used, knobRow.getHeight());
+    const auto nextCell = [&knobRow, pitch, colW] {
+        auto column = knobRow.removeFromLeft(pitch);
+        return column.withSizeKeepingCentre(colW, column.getHeight()).reduced(4, 4);
+    };
 
     for (int i = 0; i < aero::kMaxProgramParams; ++i) {
         const auto n = static_cast<size_t>(i);
         if (!slotActive_[n]) continue;
-        auto cell = knobRow.removeFromLeft(colW).reduced(4, 4);
+        auto cell = nextCell();
         progParamLabels_[n].setBounds(cell.removeFromTop(20));
         progParamSliders_[n].setBounds(cell);
 
@@ -852,11 +839,11 @@ void AeroFX90AudioProcessorEditor::resized() {
             progParamSwitches_[n][static_cast<size_t>(k)].setBounds(stack.removeFromTop(28).reduced(2, 2));
     }
 
-    auto balCell = knobRow.removeFromLeft(colW).reduced(4, 4);
+    auto balCell = nextCell();
     modernBalanceLabel_.setBounds(balCell.removeFromTop(20));
     modernBalanceSlider_.setBounds(balCell);
 
-    auto outCell = knobRow.removeFromLeft(colW).reduced(4, 4);
+    auto outCell = nextCell();
     modernOutLevelLabel_.setBounds(outCell.removeFromTop(20));
     modernOutLevelSlider_.setBounds(outCell);
 
@@ -1025,7 +1012,7 @@ void AeroFX90AudioProcessorEditor::renderStaticRackFaceplate(juce::Graphics& g, 
     g.drawText("INPUT", inputLevelSlider_.getX(), inputLevelSlider_.getY() - 18,
                inputLevelSlider_.getWidth(), 13, juce::Justification::centred);
     g.setFont(juce::Font(juce::FontOptions(9.0f, juce::Font::bold)));
-    g.drawText("0", inputLevelSlider_.getX() + 6, inputLevelSlider_.getBottom() - 2, 16, 12, juce::Justification::centred);
+    g.drawText("0", inputLevelSlider_.getX() + 4, inputLevelSlider_.getBottom() - 2, 16, 12, juce::Justification::centred);
     g.drawText("10", inputLevelSlider_.getRight() - 22, inputLevelSlider_.getBottom() - 2, 20, 12, juce::Justification::centred);
 
     // =========================================================================
