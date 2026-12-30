@@ -9,7 +9,7 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 # Add JUCE subdirectory
 add_subdirectory(JUCE)
 
-# Define the SFX90 plugin target
+# Define the DSX90 plugin target
 juce_add_plugin(AeroFX90
     COMPANY_NAME "Digital Symphony Instruments"
     COMPANY_COPYRIGHT "Copyright (c) 2026 Digital Symphony Instruments"
@@ -17,7 +17,7 @@ juce_add_plugin(AeroFX90
     PLUGIN_MANUFACTURER_CODE DSym
     PLUGIN_CODE SX90
     FORMATS VST3 Standalone AU
-    PRODUCT_NAME "SFX90"
+    PRODUCT_NAME "DSX90"
     IS_SYNTH FALSE
     NEEDS_MIDI_INPUT TRUE
     NEEDS_MIDI_OUTPUT FALSE
@@ -74,6 +74,23 @@ target_link_libraries(AeroFX90
         juce::juce_recommended_lto_flags
         juce::juce_recommended_warning_flags
 )
+
+# macOS: sign each finished bundle. JUCE writes moduleinfo.json into the VST3 after
+# the linker's signature, so these POST_BUILD steps must stay after juce_add_plugin.
+# The default "-" is an ad-hoc signature (local use only, not for distribution).
+if(APPLE)
+    set(DSX90_CODESIGN_IDENTITY "-" CACHE STRING "codesign identity for macOS bundles")
+
+    foreach(format VST3 AU Standalone)
+        set(format_target AeroFX90_${format})
+        add_custom_command(TARGET ${format_target} POST_BUILD
+            COMMAND codesign --force --sign "${DSX90_CODESIGN_IDENTITY}"
+                    "$<TARGET_BUNDLE_DIR:${format_target}>"
+            COMMAND codesign --verify --deep --strict
+                    "$<TARGET_BUNDLE_DIR:${format_target}>"
+            VERBATIM)
+    endforeach()
+endif()
 
 # Headless DSP Verification Executable to test all 30 presets and converter behavior
 add_executable(AeroFX90_Tests

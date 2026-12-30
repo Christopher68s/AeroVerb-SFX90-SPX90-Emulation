@@ -5,6 +5,12 @@
 #include "PluginProcessor.h"
 #include <array>
 
+namespace aero_ui {
+inline constexpr int kRackWidth = 1170;
+inline constexpr int kRackHeight = 214;
+inline constexpr int kDrawerHeight = 390;
+}
+
 class AeroHardwareLookAndFeel : public juce::LookAndFeel_V4 {
 public:
     AeroHardwareLookAndFeel();
@@ -39,7 +45,7 @@ private:
 
     void drawRackFaceplate(juce::Graphics& g, juce::Rectangle<int> bounds);
     void renderStaticRackFaceplate(juce::Graphics& g, juce::Rectangle<int> bounds);
-    void drawAeroVerbSfx90Badge(juce::Graphics& g, juce::Rectangle<float> badgeArea);
+    void drawAeroVerbDsx90Badge(juce::Graphics& g, juce::Rectangle<float> badgeArea);
     void drawSevenSegmentDisplay(juce::Graphics& g, juce::Rectangle<float> area, int number,
                                  bool flashOff, bool powerOn);
     void drawSlantedSevenSegmentDigit(juce::Graphics& g, juce::Rectangle<float> digitRect,
@@ -48,8 +54,6 @@ private:
                           const std::string& line1, const std::string& line2, bool powerOn);
     void drawLedMeterLadder(juce::Graphics& g, juce::Rectangle<float> meterBounds,
                             float peakLevel, bool overflow, bool powerOn);
-    void drawQuarterInchJack(juce::Graphics& g, juce::Point<float> center, const juce::String& label,
-                             float lineStartX);
     void drawManufacturerBadge(juce::Graphics& g, juce::Rectangle<float> area);
     void drawModernDrawerBackground(juce::Graphics& g, juce::Rectangle<int> drawerBounds);
 
@@ -57,7 +61,7 @@ private:
     AeroHardwareLookAndFeel hardwareLnf_;
 
     bool showModernView_ = false;
-    float drawerAnimProgress_ = 0.0f; // 0.0 = closed (260px), 1.0 = open (660px)
+    float drawerAnimProgress_ = 0.0f; // 0.0 = closed, 1.0 = open
     bool unitPowerOn_ = true;
     int blinkCounter_ = 0;
     int lastSyncedSlot_ = -1;
@@ -68,7 +72,7 @@ private:
     juce::Slider inputLevelSlider_;
 
     // Cluster 1: PARAMETER | UP/DOWN | BALANCE
-    juce::TextButton paramBtn_{"PARAM-\nETER"};
+    juce::TextButton paramBtn_{"PARAMETER"};
     juce::TextButton valUpBtn_{"UP"};
     juce::TextButton valDownBtn_{"DOWN"};
     juce::TextButton balanceBtn_{"BALANCE"};
@@ -140,8 +144,6 @@ private:
     juce::Rectangle<float> meterArea_;
     juce::Rectangle<float> sevenSegArea_;
     juce::Rectangle<float> lcdArea_;
-    juce::Point<float> topJackCenter_;
-    juce::Point<float> botJackCenter_;
     juce::Rectangle<float> manufacturerBadgeArea_;
     juce::Rectangle<int> modernArea_;
 

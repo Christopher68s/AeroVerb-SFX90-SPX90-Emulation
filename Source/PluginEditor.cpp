@@ -361,6 +361,9 @@ AeroFX90AudioProcessorEditor::AeroFX90AudioProcessorEditor(AeroFX90AudioProcesso
                     &utilityBtn_, &midiTrigBtn_, &bypassBtn_}) {
         addAndMakeVisible(*b);
     }
+    // Memory UP/DOWN are not shown on the rack panel (programs are chosen from Studio View or MIDI)
+    memUpBtn_.setVisible(false);
+    memDownBtn_.setVisible(false);
 
     modernViewToggleBtn_.setButtonText(juce::CharPointer_UTF8("STUDIO VIEW \xe2\x96\xbc"));
     modernViewToggleBtn_.onClick = [this]() { toggleModernView(); };
@@ -466,7 +469,7 @@ AeroFX90AudioProcessorEditor::AeroFX90AudioProcessorEditor(AeroFX90AudioProcesso
     chainReverbAtt_ = std::make_unique<ButtonAttachment>(audioProcessor.apvts, "chainReverb", chainReverbToggle_);
 
     setResizable(false, false);
-    setSize(1760, 192);
+    setSize(aero_ui::kRackWidth, aero_ui::kRackHeight);
 
     syncProgramKnobsFromProcessor();
     paramBtn_.setToggleState(true, juce::dontSendNotification);
@@ -478,7 +481,7 @@ AeroFX90AudioProcessorEditor::AeroFX90AudioProcessorEditor(AeroFX90AudioProcesso
         juce::File outDir(snapDir);
         outDir.createDirectory();
 
-        // 1. Collapsed Ultra-Sleek 1U Rack View (1760 x 192)
+        // 1. Collapsed Ultra-Sleek 1U Rack View (kRackWidth x kRackHeight)
         {
             juce::PNGImageFormat png;
             auto imgRack = createComponentSnapshot(getLocalBounds(), true, 1.5f);
@@ -491,19 +494,19 @@ AeroFX90AudioProcessorEditor::AeroFX90AudioProcessorEditor(AeroFX90AudioProcesso
         // 2. Central Display Window Close-Up (2x scale)
         {
             juce::PNGImageFormat png;
-            auto imgDisp = createComponentSnapshot(juce::Rectangle<int>(254, 18, 728, 156), true, 2.0f);
+            auto imgDisp = createComponentSnapshot(displayWindowArea_.getSmallestIntegerContainer().expanded(14, 12), true, 2.0f);
             auto f = outDir.getChildFile("aero_fx90_display_closeup.png");
             f.deleteFile();
             juce::FileOutputStream fos(f);
             if (fos.openedOk()) png.writeImageToStream(imgDisp, fos);
         }
 
-        // 3. Expanded Studio View (1760 x 582)
+        // 3. Expanded Studio View (kRackWidth x kRackHeight + kDrawerHeight)
         {
             showModernView_ = true;
             drawerAnimProgress_ = 1.0f;
             modernViewToggleBtn_.setButtonText(juce::CharPointer_UTF8("STUDIO VIEW \xe2\x96\xb2"));
-            setSize(1760, 582);
+            setSize(aero_ui::kRackWidth, aero_ui::kRackHeight + aero_ui::kDrawerHeight);
 
             juce::PNGImageFormat png;
             auto imgStudio = createComponentSnapshot(getLocalBounds(), true, 1.5f);
@@ -515,7 +518,7 @@ AeroFX90AudioProcessorEditor::AeroFX90AudioProcessorEditor(AeroFX90AudioProcesso
             showModernView_ = false;
             drawerAnimProgress_ = 0.0f;
             modernViewToggleBtn_.setButtonText(juce::CharPointer_UTF8("STUDIO VIEW \xe2\x96\xbc"));
-            setSize(1760, 192);
+            setSize(aero_ui::kRackWidth, aero_ui::kRackHeight);
         }
 
         if (auto* app = juce::JUCEApplicationBase::getInstance()) {
@@ -585,7 +588,7 @@ void AeroFX90AudioProcessorEditor::timerCallback() {
 
         const float t = drawerAnimProgress_;
         const float eased = t * t * (3.0f - 2.0f * t);
-        const int targetH = 192 + static_cast<int>(std::round(eased * 390.0f));
+        const int targetH = aero_ui::kRackHeight + static_cast<int>(std::round(eased * static_cast<float>(aero_ui::kDrawerHeight)));
         if (getHeight() != targetH) {
             setSize(getWidth(), targetH);
         }
@@ -608,7 +611,7 @@ void AeroFX90AudioProcessorEditor::timerCallback() {
     const auto prog = audioProcessor.getCurrentActiveProgramCopy();
     if (audioProcessor.getActiveSlotIndex() != lastSyncedSlot_ || prog.algorithm != lastSyncedAlg_) {
         syncProgramKnobsFromProcessor();
-    } else if (showModernView_ || getHeight() > 194) {
+    } else if (showModernView_ || getHeight() > aero_ui::kRackHeight + 2) {
         for (int i = 0; i < aero::kMaxProgramParams; ++i) {
             auto& sl = progParamSliders_[static_cast<size_t>(i)];
             if (!sl.isMouseButtonDown()) {
@@ -656,23 +659,18 @@ void AeroFX90AudioProcessorEditor::timerCallback() {
 
 void AeroFX90AudioProcessorEditor::resized() {
     const int totalW = getWidth();
-    constexpr int kRackHeight = 192;
-    constexpr int kDrawerFullHeight = 390;
+    constexpr int kRackHeight = aero_ui::kRackHeight;
+    constexpr int kDrawerFullHeight = aero_ui::kDrawerHeight;
 
     rackArea_ = juce::Rectangle<int>(0, 0, totalW, kRackHeight);
     modernArea_ = juce::Rectangle<int>(0, kRackHeight, totalW, kDrawerFullHeight);
 
-    const int cy = rackArea_.getCentreY();
-
-    // 1. Far Left: POWER Switch & INPUT Knob (Spaced across the sleek 1U left bay)
-    powerBtn_.setBounds(rackArea_.getX() + 84, cy - 21, 40, 42);
-    inputLevelSlider_.setBounds(rackArea_.getX() + 168, cy - 31, 62, 62);
-
-    // 2. Center Recessed Gloss-Black Display Window (Wide Ultra-Sleek 1U Proportions)
-    const int winX = rackArea_.getX() + 266;
-    const int winH = 136;
-    const int winY = cy - winH / 2;
+    // 1. Centre: recessed display window (unchanged size), centred across the panel
     const int winW = 700;
+    const int winH = 136;
+    const int winX = (totalW - winW) / 2;
+    const int winY = 10;
+    const int winCy = winY + winH / 2;
     displayWindowArea_ = juce::Rectangle<float>(static_cast<float>(winX), static_cast<float>(winY),
                                                 static_cast<float>(winW), static_cast<float>(winH));
 
@@ -693,44 +691,38 @@ void AeroFX90AudioProcessorEditor::resized() {
                                       displayWindowArea_.getY() + 31.0f,
                                       352.0f, 74.0f);
 
-    // 3. Right Staggered Cross Button Clusters (Exact SPX90 Layout)
+    // 2. Left bay: POWER switch & INPUT knob, manufacturer lockup along the bottom
+    powerBtn_.setBounds(winX - 200, winCy - 21, 40, 42);
+    inputLevelSlider_.setBounds(winX - 130, winCy - 31, 62, 62);
+    manufacturerBadgeArea_ = juce::Rectangle<float>(24.0f,
+                                                    static_cast<float>(winY + winH + 20), 180.0f, 32.0f);
+
+    // 3. Right of the display: the two UP / DOWN pairs (parameter value, memory)
     const int bw = 46;
-    const int bhCenter = 50;
-    const int bhStack = 48;
-    const int gap = 2;
+    const int bhStack = (winH - 2) / 2;   // two tall buttons spanning the display height
+    const int zoneW = winX;                              // right zone mirrors the left zone
+    const int arrowX = winX + winW + (zoneW - bw) / 2;
+    valUpBtn_.setBounds(arrowX, winY, bw, bhStack);
+    valDownBtn_.setBounds(arrowX, winY + winH - bhStack, bw, bhStack);
+    memUpBtn_.setBounds(0, 0, 0, 0);
+    memDownBtn_.setBounds(0, 0, 0, 0);
 
-    // Cluster 1: [PARAMETER] | [UP / DOWN] | [BALANCE]
-    const int c1X = winX + winW + 26;
-    paramBtn_.setBounds(c1X, cy - bhCenter / 2, bw, bhCenter);
-    valUpBtn_.setBounds(c1X + bw + gap, cy - bhStack - 1, bw, bhStack);
-    valDownBtn_.setBounds(c1X + bw + gap, cy + 1, bw, bhStack);
-    balanceBtn_.setBounds(c1X + (bw + gap) * 2, cy - bhCenter / 2, bw, bhCenter);
+    // 4. Button row underneath the display, side by side
+    const int rowY = winY + winH + 10;
+    const int rowH = 44;
+    const int slotW = winW / 7;
+    int slot = 0;
+    for (auto* b : {&paramBtn_, &balanceBtn_, &storeBtn_, &recallBtn_,
+                    &utilityBtn_, &midiTrigBtn_, &bypassBtn_}) {
+        b->setBounds(winX + slot * slotW + 3, rowY, slotW - 6, rowH);
+        ++slot;
+    }
 
-    // Cluster 2: [STORE] | [UP / DOWN] | [RECALL]
-    const int c2X = c1X + (bw + gap) * 3 + 16;
-    storeBtn_.setBounds(c2X, cy - bhCenter / 2, bw, bhCenter);
-    memUpBtn_.setBounds(c2X + bw + gap, cy - bhStack - 1, bw, bhStack);
-    memDownBtn_.setBounds(c2X + bw + gap, cy + 1, bw, bhStack);
-    recallBtn_.setBounds(c2X + (bw + gap) * 2, cy - bhCenter / 2, bw, bhCenter);
-
-    // Cluster 3: [UTILITY] | [FOOT TRIGGER / BYPASS]
-    const int c3X = c2X + (bw + gap) * 3 + 16;
-    utilityBtn_.setBounds(c3X, cy - bhCenter / 2, bw, bhCenter);
-    midiTrigBtn_.setBounds(c3X + bw + gap, cy - bhStack - 1, bw + 6, bhStack);
-    bypassBtn_.setBounds(c3X + bw + gap, cy + 1, bw + 6, bhStack);
-
-    // 4. 1/4" Phone Jacks (MEMORY TRIGGER & BYPASS)
-    const float jackX = static_cast<float>(c3X + bw + gap + bw + 6 + 38);
-    topJackCenter_ = {jackX, static_cast<float>(midiTrigBtn_.getBounds().getCentreY())};
-    botJackCenter_ = {jackX, static_cast<float>(bypassBtn_.getBounds().getCentreY())};
-
-    // 5. Far-Right Manufacturer Lockup (.mfr) & Studio View Drawer Button down at bottom
-    manufacturerBadgeArea_ = juce::Rectangle<float>(jackX + 76.0f, static_cast<float>(cy - 22), 180.0f, 32.0f);
-    modernViewToggleBtn_.setBounds(static_cast<int>(manufacturerBadgeArea_.getCentreX() - 65.0f),
-                                   kRackHeight - 30, 130, 22);
+    // 6. Studio View drawer button, bottom right
+    modernViewToggleBtn_.setBounds(winX + winW + (zoneW - 104) / 2, rowY + (rowH - 28) / 2, 104, 28);
 
     // --- Studio Expansion Console View Layout ---
-    const bool drawerVisible = (getHeight() > 194 || showModernView_ || drawerAnimProgress_ > 0.001f);
+    const bool drawerVisible = (getHeight() > aero_ui::kRackHeight + 2 || showModernView_ || drawerAnimProgress_ > 0.001f);
     for (auto* c : {static_cast<juce::Component*>(&presetSelector_),
                     static_cast<juce::Component*>(&modernBalanceSlider_),
                     static_cast<juce::Component*>(&modernBalanceLabel_),
@@ -760,9 +752,9 @@ void AeroFX90AudioProcessorEditor::resized() {
     auto modPad = modernArea_.reduced(24, 14);
 
     auto headerRow = modPad.removeFromTop(36);
-    presetSelector_.setBounds(headerRow.getX() + 145, headerRow.getY() + 4, 290, 28);
-    bitDepthCombo_.setBounds(headerRow.getX() + 585, headerRow.getY() + 4, 215, 28);
-    ramModelCombo_.setBounds(headerRow.getX() + 945, headerRow.getY() + 4, 260, 28);
+    presetSelector_.setBounds(headerRow.getX() + 145, headerRow.getY() + 4, 250, 28);
+    bitDepthCombo_.setBounds(headerRow.getX() + 525, headerRow.getY() + 4, 200, 28);
+    ramModelCombo_.setBounds(headerRow.getX() + 860, headerRow.getY() + 4, 235, 28);
 
     modPad.removeFromTop(10);
 
@@ -812,22 +804,31 @@ void AeroFX90AudioProcessorEditor::resized() {
     multiChainToggle_.setBounds(chainBox.getX() + 10, chainBox.getY() + 4, 210, 26);
 
     int toggleY = chainBox.getY() + 38;
-    int toggleW = (chainBox.getWidth() - 20) / 4;
-    chainModToggle_.setBounds(chainBox.getX() + 10 + toggleW * 0, toggleY, toggleW - 6, 28);
-    chainPitchToggle_.setBounds(chainBox.getX() + 10 + toggleW * 1, toggleY, toggleW - 6, 28);
-    chainDelayToggle_.setBounds(chainBox.getX() + 10 + toggleW * 2, toggleY, toggleW - 6, 28);
-    chainReverbToggle_.setBounds(chainBox.getX() + 10 + toggleW * 3, toggleY, toggleW - 6, 28);
+    if (totalW >= 1400) {
+        int toggleW = (chainBox.getWidth() - 20) / 4;
+        chainModToggle_.setBounds(chainBox.getX() + 10 + toggleW * 0, toggleY, toggleW - 6, 28);
+        chainPitchToggle_.setBounds(chainBox.getX() + 10 + toggleW * 1, toggleY, toggleW - 6, 28);
+        chainDelayToggle_.setBounds(chainBox.getX() + 10 + toggleW * 2, toggleY, toggleW - 6, 28);
+        chainReverbToggle_.setBounds(chainBox.getX() + 10 + toggleW * 3, toggleY, toggleW - 6, 28);
+    } else {
+        // Narrow panel: 2 x 2 grid
+        int toggleW = (chainBox.getWidth() - 20) / 2;
+        chainModToggle_.setBounds(chainBox.getX() + 10, toggleY, toggleW - 6, 28);
+        chainPitchToggle_.setBounds(chainBox.getX() + 10 + toggleW, toggleY, toggleW - 6, 28);
+        chainDelayToggle_.setBounds(chainBox.getX() + 10, toggleY + 34, toggleW - 6, 28);
+        chainReverbToggle_.setBounds(chainBox.getX() + 10 + toggleW, toggleY + 34, toggleW - 6, 28);
+    }
 }
 
 void AeroFX90AudioProcessorEditor::paint(juce::Graphics& g) {
     g.fillAll(juce::Colour(0xff08090c));
-    if (getHeight() > 194) {
+    if (getHeight() > aero_ui::kRackHeight + 2) {
         drawModernDrawerBackground(g, modernArea_);
         // Deep 3D shadow cast by the 1U rack unit onto the sliding Studio View drawer
-        juce::ColourGradient lipShadow(juce::Colours::black.withAlpha(0.85f), 0.0f, 192.0f,
-                                       juce::Colours::transparentBlack, 0.0f, 210.0f, false);
+        juce::ColourGradient lipShadow(juce::Colours::black.withAlpha(0.85f), 0.0f, static_cast<float>(aero_ui::kRackHeight),
+                                       juce::Colours::transparentBlack, 0.0f, static_cast<float>(aero_ui::kRackHeight + 18), false);
         g.setGradientFill(lipShadow);
-        g.fillRect(0, 192, getWidth(), 18);
+        g.fillRect(0, aero_ui::kRackHeight, getWidth(), 18);
     }
     drawRackFaceplate(g, rackArea_);
 }
@@ -941,23 +942,6 @@ void AeroFX90AudioProcessorEditor::renderStaticRackFaceplate(juce::Graphics& g, 
     g.setColour(juce::Colours::black.withAlpha(0.8f));
     g.drawHorizontalLine(bounds.getBottom() - 1, fBounds.getX(), fBounds.getRight());
 
-    // Left & Right 1U Rack Ears with beveled mounting cutouts
-    auto drawRackCutouts = [&g](float xCenter, float topY, float botY) {
-        for (float ry : {topY + 13.0f, botY - 35.0f}) {
-            juce::Rectangle<float> hole(xCenter - 17.0f, ry, 34.0f, 22.0f);
-            g.setColour(juce::Colour(0xff050507));
-            g.fillRoundedRectangle(hole.expanded(1.5f), 12.0f);
-            juce::ColourGradient slotGrad(juce::Colour(0xfff4f6f8), hole.getX(), hole.getY(),
-                                          juce::Colour(0xffcfd4dc), hole.getX(), hole.getBottom(), false);
-            g.setGradientFill(slotGrad);
-            g.fillRoundedRectangle(hole, 11.0f);
-            g.setColour(juce::Colour(0xff4a4e58));
-            g.drawRoundedRectangle(hole, 11.0f, 1.5f);
-        }
-    };
-    drawRackCutouts(fBounds.getX() + 26.0f, fBounds.getY(), fBounds.getBottom());
-    drawRackCutouts(fBounds.getRight() - 26.0f, fBounds.getY(), fBounds.getBottom());
-
     // POWER silkscreen legends (POWER above, ON/OFF legend below)
     g.setColour(juce::Colour(0xffedf2f7));
     g.setFont(juce::Font(juce::FontOptions(9.5f, juce::Font::bold)));
@@ -991,13 +975,8 @@ void AeroFX90AudioProcessorEditor::renderStaticRackFaceplate(juce::Graphics& g, 
     g.setGradientFill(glassBg);
     g.fillRoundedRectangle(displayWindowArea_, 3.0f);
 
-    // 1. Inside Window Left: AeroVerb / SFX90 Badge
-    drawAeroVerbSfx90Badge(g, badgeArea_);
-
-    // 6. Far Right 1/4" Phone Jacks (MEMORY TRIGGER & BYPASS)
-    float lineStartX = static_cast<float>(midiTrigBtn_.getRight() + 4);
-    drawQuarterInchJack(g, topJackCenter_, "MEMORY\nTRIGGER", lineStartX);
-    drawQuarterInchJack(g, botJackCenter_, "BYPASS", lineStartX);
+    // 1. Inside Window Left: AeroVerb / DSX90 Badge
+    drawAeroVerbDsx90Badge(g, badgeArea_);
 
     // 7. Far Right Recessed Metallic & Smoked-Enamel "Digital Symphony Instruments" Hardware Badge
     drawManufacturerBadge(g, manufacturerBadgeArea_);
@@ -1136,7 +1115,7 @@ void AeroFX90AudioProcessorEditor::drawManufacturerBadge(juce::Graphics& g, juce
     drawEngravedPath(pathI, 0.85f);
 }
 
-void AeroFX90AudioProcessorEditor::drawAeroVerbSfx90Badge(juce::Graphics& g, juce::Rectangle<float> area) {
+void AeroFX90AudioProcessorEditor::drawAeroVerbDsx90Badge(juce::Graphics& g, juce::Rectangle<float> area) {
     // Top bold condensed white "AeroVerb" with subtle drop shadow
     g.setFont(juce::Font(juce::FontOptions(22.0f, juce::Font::bold)).withHorizontalScale(0.88f));
     g.setColour(juce::Colours::black.withAlpha(0.7f));
@@ -1146,11 +1125,11 @@ void AeroFX90AudioProcessorEditor::drawAeroVerbSfx90Badge(juce::Graphics& g, juc
     g.drawText("AeroVerb", static_cast<int>(area.getX()), static_cast<int>(area.getY() + 6),
                static_cast<int>(area.getWidth()), 26, juce::Justification::centred);
 
-    // Bottom cyan-teal double-line outlined geometric "SFX90" with subtle retro-fi neon bloom
+    // Bottom cyan-teal double-line outlined geometric "DSX90" with subtle retro-fi neon bloom
     juce::Rectangle<float> sfxRect(area.getX(), area.getY() + 34.0f, area.getWidth(), 36.0f);
     juce::GlyphArrangement ga;
     auto sfxFont = juce::Font(juce::FontOptions(27.0f, juce::Font::bold)).withHorizontalScale(1.06f);
-    ga.addFittedText(sfxFont, "SFX90", sfxRect.getX(), sfxRect.getY(),
+    ga.addFittedText(sfxFont, "DSX90", sfxRect.getX(), sfxRect.getY(),
                      sfxRect.getWidth(), sfxRect.getHeight(), juce::Justification::centred, 1);
 
     juce::Path textPath;
@@ -1396,39 +1375,6 @@ void AeroFX90AudioProcessorEditor::drawLedMeterLadder(juce::Graphics& g,
     }
 }
 
-void AeroFX90AudioProcessorEditor::drawQuarterInchJack(juce::Graphics& g,
-                                                       juce::Point<float> center,
-                                                       const juce::String& label,
-                                                       float lineStartX) {
-    g.setColour(juce::Colour(0xffe0e4e8));
-    g.drawLine(lineStartX, center.y, center.x - 16.0f, center.y, 1.3f);
-
-    const float outerR = 12.5f;
-    // Drop shadow
-    g.setColour(juce::Colours::black.withAlpha(0.7f));
-    g.fillEllipse(center.x - outerR + 1.0f, center.y - outerR + 2.0f, outerR * 2.0f, outerR * 2.0f);
-
-    // Glossy chrome bushing gradient
-    juce::ColourGradient chromeGrad(juce::Colour(0xffe8eef4), center.x - outerR, center.y - outerR,
-                                    juce::Colour(0xff606870), center.x + outerR, center.y + outerR, false);
-    chromeGrad.addColour(0.5, juce::Colour(0xffa4acb6));
-    g.setGradientFill(chromeGrad);
-    g.fillEllipse(center.x - outerR, center.y - outerR, outerR * 2.0f, outerR * 2.0f);
-
-    g.setColour(juce::Colour(0xfff0f4f8));
-    g.drawEllipse(center.x - outerR, center.y - outerR, outerR * 2.0f, outerR * 2.0f, 1.2f);
-
-    const float innerR = 7.5f;
-    g.setColour(juce::Colour(0xff060709));
-    g.fillEllipse(center.x - innerR, center.y - innerR, innerR * 2.0f, innerR * 2.0f);
-
-    g.setColour(juce::Colour(0xffe8ecf0));
-    g.setFont(juce::Font(juce::FontOptions(8.5f, juce::Font::bold)));
-    g.drawFittedText(label, static_cast<int>(center.x + outerR + 6.0f),
-                     static_cast<int>(center.y - 12.0f), 52, 24,
-                     juce::Justification::centredLeft, 2);
-}
-
 void AeroFX90AudioProcessorEditor::drawModernDrawerBackground(juce::Graphics& g,
                                                               juce::Rectangle<int> drawerBounds) {
     auto b = drawerBounds.toFloat();
@@ -1481,9 +1427,9 @@ void AeroFX90AudioProcessorEditor::drawModernDrawerBackground(juce::Graphics& g,
     g.setFont(juce::Font(juce::FontOptions(11.5f, juce::Font::bold)));
     g.drawText("PROGRAM SELECT:", static_cast<int>(headerRect.getX() + 14), static_cast<int>(headerRect.getY()),
                130, static_cast<int>(headerRect.getHeight()), juce::Justification::centredLeft);
-    g.drawText("DAC BIT DEPTH:", static_cast<int>(headerRect.getX() + 465), static_cast<int>(headerRect.getY()),
+    g.drawText("DAC BIT DEPTH:", static_cast<int>(headerRect.getX() + 405), static_cast<int>(headerRect.getY()),
                115, static_cast<int>(headerRect.getHeight()), juce::Justification::centredLeft);
-    g.drawText("DRAM BANK:", static_cast<int>(headerRect.getX() + 835), static_cast<int>(headerRect.getY()),
+    g.drawText("DRAM BANK:", static_cast<int>(headerRect.getX() + 750), static_cast<int>(headerRect.getY()),
                105, static_cast<int>(headerRect.getHeight()), juce::Justification::centredLeft);
 
     pad.removeFromTop(10.0f);

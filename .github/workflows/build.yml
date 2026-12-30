@@ -1,4 +1,4 @@
-name: Build AeroVerb SFX90 (Windows & macOS)
+name: Build AeroVerb DSX90 (Windows & macOS)
 
 on:
   push:
@@ -23,10 +23,10 @@ jobs:
       - name: Upload Windows VST3 & Standalone Artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: SFX90-Windows-x64
+          name: DSX90-Windows-x64
           path: |
-            build/AeroFX90_artefacts/Release/VST3/SFX90.vst3
-            build/AeroFX90_artefacts/Release/Standalone/SFX90.exe
+            build/AeroFX90_artefacts/Release/VST3/DSX90.vst3
+            build/AeroFX90_artefacts/Release/Standalone/DSX90.exe
 
   build-macos:
     runs-on: macos-latest
@@ -43,8 +43,8 @@ jobs:
       - name: Upload macOS Universal AU & VST3 Artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: SFX90-macOS-Universal
+          name: DSX90-macOS-Universal
           path: |
-            build/AeroFX90_artefacts/Release/AU/SFX90.component
-            build/AeroFX90_artefacts/Release/VST3/SFX90.vst3
-            build/AeroFX90_artefacts/Release/Standalone/SFX90.app
+            build/AeroFX90_artefacts/Release/AU/DSX90.component
+            build/AeroFX90_artefacts/Release/VST3/DSX90.vst3
+            build/AeroFX90_artefacts/Release/Standalone/DSX90.app
