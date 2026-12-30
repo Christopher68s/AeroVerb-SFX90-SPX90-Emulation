@@ -164,3 +164,16 @@ private:
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(AeroFX90AudioProcessorEditor)
 };
+
+// Scales the fixed-size rack panel to whatever space a touch screen or AUv3 host gives it.
+class AeroScaledEditor : public juce::AudioProcessorEditor {
+public:
+    explicit AeroScaledEditor(AeroFX90AudioProcessor&);
+
+    void paint(juce::Graphics&) override;
+    void resized() override;
+    void childBoundsChanged(juce::Component*) override;
+
+private:
+    AeroFX90AudioProcessorEditor panel_;
+};

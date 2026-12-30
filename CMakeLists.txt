@@ -9,6 +9,13 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 # Add JUCE subdirectory
 add_subdirectory(JUCE)
 
+# iPad builds as an AUv3 plugin plus standalone app; desktop as VST3, AU and standalone.
+if(CMAKE_SYSTEM_NAME STREQUAL "iOS")
+    set(DSX90_FORMATS AUv3 Standalone)
+else()
+    set(DSX90_FORMATS VST3 Standalone AU)
+endif()
+
 # Define the DSX90 plugin target
 juce_add_plugin(AeroFX90
     COMPANY_NAME "Digital Symphony Instruments"
@@ -16,7 +23,11 @@ juce_add_plugin(AeroFX90
     BUNDLE_ID "com.digitalsymphonyinstruments.sfx90"
     PLUGIN_MANUFACTURER_CODE DSym
     PLUGIN_CODE SX90
-    FORMATS VST3 Standalone AU
+    FORMATS ${DSX90_FORMATS}
+    MICROPHONE_PERMISSION_ENABLED TRUE
+    MICROPHONE_PERMISSION_TEXT "DSX90 processes the audio from your microphone or audio interface."
+    BACKGROUND_AUDIO_ENABLED TRUE
+    LAUNCH_STORYBOARD_FILE "${CMAKE_CURRENT_SOURCE_DIR}/Resources/LaunchScreen.storyboard"
     PRODUCT_NAME "DSX90"
     IS_SYNTH FALSE
     NEEDS_MIDI_INPUT TRUE
@@ -78,7 +89,7 @@ target_link_libraries(AeroFX90
 # macOS: sign each finished bundle. JUCE writes moduleinfo.json into the VST3 after
 # the linker's signature, so these POST_BUILD steps must stay after juce_add_plugin.
 # The default "-" is an ad-hoc signature (local use only, not for distribution).
-if(APPLE)
+if(APPLE AND NOT CMAKE_SYSTEM_NAME STREQUAL "iOS")
     set(DSX90_CODESIGN_IDENTITY "-" CACHE STRING "codesign identity for macOS bundles")
 
     foreach(format VST3 AU Standalone)
@@ -91,6 +102,8 @@ if(APPLE)
             VERBATIM)
     endforeach()
 endif()
+
+if(NOT CMAKE_SYSTEM_NAME STREQUAL "iOS")
 
 # Headless DSP Verification Executable to test all 30 presets and converter behavior
 add_executable(AeroFX90_Tests
@@ -117,3 +130,5 @@ target_link_libraries(AeroFX90_Tests
         juce::juce_dsp
         juce::juce_core
 )
+
+endif()

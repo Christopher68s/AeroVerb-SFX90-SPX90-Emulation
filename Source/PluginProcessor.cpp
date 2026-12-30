@@ -811,7 +811,11 @@ void AeroFX90AudioProcessor::getLcdLines(std::string& outLine1, std::string& out
 bool AeroFX90AudioProcessor::hasEditor() const { return true; }
 
 juce::AudioProcessorEditor* AeroFX90AudioProcessor::createEditor() {
+#if JUCE_IOS
+    return new AeroScaledEditor(*this);
+#else
     return new AeroFX90AudioProcessorEditor(*this);
+#endif
 }
 
 namespace {

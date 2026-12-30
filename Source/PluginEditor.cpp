@@ -1458,3 +1458,30 @@ void AeroFX90AudioProcessorEditor::drawModernDrawerBackground(juce::Graphics& g,
                static_cast<int>(botRight.getX() + 16), static_cast<int>(botRight.getY() + 6),
                520, 18, juce::Justification::centredLeft);
 }
+
+AeroScaledEditor::AeroScaledEditor(AeroFX90AudioProcessor& p)
+    : AudioProcessorEditor(&p), panel_(p) {
+    addAndMakeVisible(panel_);
+    setResizable(true, false);
+    setSize(aero_ui::kRackWidth, aero_ui::kRackHeight + aero_ui::kDrawerHeight);
+}
+
+void AeroScaledEditor::paint(juce::Graphics& g) {
+    g.fillAll(juce::Colours::black);
+}
+
+void AeroScaledEditor::resized() {
+    const auto area = getLocalBounds().toFloat();
+    const auto w = static_cast<float>(panel_.getWidth());
+    const auto h = static_cast<float>(panel_.getHeight());
+    if (area.isEmpty() || w <= 0.0f || h <= 0.0f) return;
+
+    // Centre the panel, following its height as the Studio View drawer opens and closes.
+    const float scale = std::min(area.getWidth() / w, area.getHeight() / h);
+    panel_.setTransform(juce::AffineTransform::scale(scale).translated(
+        (area.getWidth() - w * scale) * 0.5f, (area.getHeight() - h * scale) * 0.5f));
+}
+
+void AeroScaledEditor::childBoundsChanged(juce::Component*) {
+    resized();
+}
