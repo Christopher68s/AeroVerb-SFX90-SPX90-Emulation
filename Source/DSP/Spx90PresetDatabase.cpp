@@ -61,7 +61,7 @@ const std::array<MetaArray, static_cast<size_t>(AlgorithmType::Count)> kAlgMetas
         {"Room Size",  "ROOM SZ",  0.1f, 20.0f, 2.0f, 0.1f, ParamFormat::FloatRoomSize, true},
         {"Liveness",   "LIVENESS", 0.0f, 10.0f, 5.0f, 1.0f, ParamFormat::IntLiveness, true},
         {"Pre-Delay",  "DELAY",    0.1f, 400.0f, 10.0f, 0.1f, ParamFormat::FloatMilliseconds, true},
-        {"HPF Cutoff", "HPF",      20.0f, 1000.0f, 20.0f, 10.0f, ParamFormat::FilterHpf, true},
+        {"HPF Cutoff", "HPF",      20.0f, 1000.0f, 20.0f, 10.0f, ParamFormat::FilterHpf, false},
         {"LPF Cutoff", "LPF",      1000.0f, 12000.0f, 12000.0f, 100.0f, ParamFormat::FilterLpf, true},
     }),
     // 5: EarlyRef2 (#6)
@@ -70,7 +70,7 @@ const std::array<MetaArray, static_cast<size_t>(AlgorithmType::Count)> kAlgMetas
         {"Room Size",  "ROOM SZ",  0.1f, 20.0f, 2.0f, 0.1f, ParamFormat::FloatRoomSize, true},
         {"Liveness",   "LIVENESS", 0.0f, 10.0f, 5.0f, 1.0f, ParamFormat::IntLiveness, true},
         {"Pre-Delay",  "DELAY",    0.1f, 400.0f, 10.0f, 0.1f, ParamFormat::FloatMilliseconds, true},
-        {"HPF Cutoff", "HPF",      20.0f, 1000.0f, 20.0f, 10.0f, ParamFormat::FilterHpf, true},
+        {"HPF Cutoff", "HPF",      20.0f, 1000.0f, 20.0f, 10.0f, ParamFormat::FilterHpf, false},
         {"LPF Cutoff", "LPF",      1000.0f, 12000.0f, 12000.0f, 100.0f, ParamFormat::FilterLpf, true},
     }),
     // 6: DelayLR (#7)
@@ -147,7 +147,7 @@ const std::array<MetaArray, static_cast<size_t>(AlgorithmType::Count)> kAlgMetas
         {"Room Size",  "ROOM SZ",  0.1f, 20.0f, 2.0f, 0.1f, ParamFormat::FloatRoomSize, true},
         {"Liveness",   "LIVENESS", 0.0f, 10.0f, 5.0f, 1.0f, ParamFormat::IntLiveness, true},
         {"Pre-Delay",  "DELAY",    0.1f, 400.0f, 20.0f, 0.1f, ParamFormat::FloatMilliseconds, true},
-        {"HPF Cutoff", "HPF",      20.0f, 1000.0f, 20.0f, 10.0f, ParamFormat::FilterHpf, true},
+        {"HPF Cutoff", "HPF",      20.0f, 1000.0f, 20.0f, 10.0f, ParamFormat::FilterHpf, false},
         {"LPF Cutoff", "LPF",      1000.0f, 12000.0f, 6300.0f, 100.0f, ParamFormat::FilterLpf, true},
     }),
     // 16: ReverseGate (#17)
@@ -156,19 +156,19 @@ const std::array<MetaArray, static_cast<size_t>(AlgorithmType::Count)> kAlgMetas
         {"Room Size",  "ROOM SZ",  0.1f, 20.0f, 3.3f, 0.1f, ParamFormat::FloatRoomSize, true},
         {"Liveness",   "LIVENESS", 0.0f, 10.0f, 5.0f, 1.0f, ParamFormat::IntLiveness, true},
         {"Pre-Delay",  "DELAY",    0.1f, 400.0f, 25.0f, 0.1f, ParamFormat::FloatMilliseconds, true},
-        {"HPF Cutoff", "HPF",      20.0f, 1000.0f, 20.0f, 10.0f, ParamFormat::FilterHpf, true},
+        {"HPF Cutoff", "HPF",      20.0f, 1000.0f, 20.0f, 10.0f, ParamFormat::FilterHpf, false},
         {"LPF Cutoff", "LPF",      1000.0f, 12000.0f, 12000.0f, 100.0f, ParamFormat::FilterLpf, true},
     }),
     // 17: AdrNoiseGate (#18)
     makeMeta({
         {"Trg Level",  "TRG LVL",  1.0f, 100.0f, 65.0f, 1.0f, ParamFormat::IntPercent, true},
         {"Trg Delay",  "TRG DLY",  -100.0f, 100.0f, -7.0f, 1.0f, ParamFormat::FloatMilliseconds, true},
-        {"Trg Mask",   "MASK",     1.0f, 30000.0f, 5.0f, 1.0f, ParamFormat::FloatMilliseconds, true},
-        {"Attack",     "ATTACK",   1.0f, 32000.0f, 5.0f, 1.0f, ParamFormat::FloatMilliseconds, true},
-        {"Decay",      "DECAY",    1.0f, 32000.0f, 5.0f, 1.0f, ParamFormat::FloatMilliseconds, true},
+        {"Trg Mask",   "MASK",     5.0f, 32000.0f, 5.0f, 1.0f, ParamFormat::FloatMilliseconds, true},
+        {"Attack",     "ATTACK",   5.0f, 32000.0f, 5.0f, 1.0f, ParamFormat::FloatMilliseconds, true},
+        {"Decay",      "DECAY",    5.0f, 32000.0f, 5.0f, 1.0f, ParamFormat::FloatMilliseconds, true},
         {"Decay Level", "DCY LVL",  0.0f, 100.0f, 100.0f, 1.0f, ParamFormat::IntPercent, true},
-        {"Hold Time",  "HOLD",     1.0f, 32000.0f, 90.0f, 1.0f, ParamFormat::FloatMilliseconds, true},
-        {"Release",    "RELEASE",  1.0f, 32000.0f, 5.0f, 1.0f, ParamFormat::FloatMilliseconds, true},
+        {"Hold Time",  "HOLD",     1.0f, 30000.0f, 90.0f, 1.0f, ParamFormat::FloatMilliseconds, true},
+        {"Release",    "RELEASE",  5.0f, 32000.0f, 5.0f, 1.0f, ParamFormat::FloatMilliseconds, true},
         {"MIDI Trg",   "MIDI TRG", 0.0f, 1.0f, 0.0f, 1.0f, ParamFormat::OnOff, true},
     }),
     // 18: Compressor (#19)
@@ -185,9 +185,9 @@ const std::array<MetaArray, static_cast<size_t>(AlgorithmType::Count)> kAlgMetas
         {"Pre-Delay",  "DELAY",    0.1f, 50.0f, 10.0f, 0.1f, ParamFormat::FloatMilliseconds, true},
         {"HPF Cutoff", "HPF",      20.0f, 1000.0f, 20.0f, 10.0f, ParamFormat::FilterHpf, true},
         {"LPF Cutoff", "LPF",      1000.0f, 12000.0f, 12000.0f, 100.0f, ParamFormat::FilterLpf, true},
-        {"Trg Level",  "TRG LVL",  1.0f, 100.0f, 65.0f, 1.0f, ParamFormat::IntPercent, true},
-        {"Hold Time",  "HOLD",     1.0f, 32000.0f, 150.0f, 1.0f, ParamFormat::FloatMilliseconds, true},
-        {"Release",    "RELEASE",  1.0f, 32000.0f, 5.0f, 1.0f, ParamFormat::FloatMilliseconds, true},
+        {"Trg Level",  "TRG LVL",  0.0f, 100.0f, 65.0f, 1.0f, ParamFormat::IntPercent, true},
+        {"Hold Time",  "HOLD",     1.0f, 30000.0f, 150.0f, 1.0f, ParamFormat::FloatMilliseconds, true},
+        {"Release",    "RELEASE",  5.0f, 32000.0f, 5.0f, 1.0f, ParamFormat::FloatMilliseconds, true},
         {"MIDI Trg",   "MIDI TRG", 0.0f, 1.0f, 0.0f, 1.0f, ParamFormat::OnOff, true},
     }),
     // 20: PitchChangeA (#21)
@@ -211,10 +211,10 @@ const std::array<MetaArray, static_cast<size_t>(AlgorithmType::Count)> kAlgMetas
     makeMeta({
         {"L Pitch",    "L PITCH",  -12.0f, 12.0f, 0.0f, 1.0f, ParamFormat::IntSemitones, true},
         {"L Fine",     "L FINE",   -100.0f, 100.0f, 8.0f, 1.0f, ParamFormat::IntCents, true},
-        {"L Delay",    "L DLY",    0.1f, 400.0f, 0.1f, 0.1f, ParamFormat::FloatMilliseconds, true},
+        {"L Delay",    "L DLY",    0.1f, 200.0f, 0.1f, 0.1f, ParamFormat::FloatMilliseconds, true},
         {"R Pitch",    "R PITCH",  -12.0f, 12.0f, 0.0f, 1.0f, ParamFormat::IntSemitones, true},
         {"R Fine",     "R FINE",   -100.0f, 100.0f, -8.0f, 1.0f, ParamFormat::IntCents, true},
-        {"R Delay",    "R DLY",    0.1f, 400.0f, 0.1f, 0.1f, ParamFormat::FloatMilliseconds, true},
+        {"R Delay",    "R DLY",    0.1f, 200.0f, 0.1f, 0.1f, ParamFormat::FloatMilliseconds, true},
     }),
     // 23: PitchChangeD (#24)
     makeMeta({
@@ -254,10 +254,10 @@ const std::array<MetaArray, static_cast<size_t>(AlgorithmType::Count)> kAlgMetas
     makeMeta({
         {"Trg Level",  "TRG LVL",  1.0f, 100.0f, 65.0f, 1.0f, ParamFormat::IntPercent, true},
         {"Trg Delay",  "TRG DLY",  -100.0f, 100.0f, 10.0f, 1.0f, ParamFormat::FloatMilliseconds, true},
-        {"Trg Mask",   "MASK",     1.0f, 30000.0f, 1000.0f, 1.0f, ParamFormat::FloatMilliseconds, true},
-        {"Attack",     "ATTACK",   1.0f, 32000.0f, 22.0f, 1.0f, ParamFormat::FloatMilliseconds, true},
+        {"Trg Mask",   "MASK",     5.0f, 32000.0f, 1000.0f, 1.0f, ParamFormat::FloatMilliseconds, true},
+        {"Attack",     "ATTACK",   5.0f, 32000.0f, 22.0f, 1.0f, ParamFormat::FloatMilliseconds, true},
         {"Panning",    "PANNING",  1.0f, 32000.0f, 525.0f, 1.0f, ParamFormat::FloatMilliseconds, true},
-        {"Release",    "RELEASE",  1.0f, 32000.0f, 840.0f, 1.0f, ParamFormat::FloatMilliseconds, true},
+        {"Release",    "RELEASE",  5.0f, 32000.0f, 840.0f, 1.0f, ParamFormat::FloatMilliseconds, true},
         {"Direction",  "DIR",      0.0f, 2.0f, 0.0f, 1.0f, ParamFormat::PanDirection, true},
         {"L/R Balance", "BALANCE",  0.0f, 100.0f, 30.0f, 1.0f, ParamFormat::IntPercent, true},
         {"MIDI Trg",   "MIDI TRG", 0.0f, 1.0f, 0.0f, 1.0f, ParamFormat::OnOff, true},

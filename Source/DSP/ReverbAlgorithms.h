@@ -138,15 +138,15 @@ private:
             refl.setRoomSize(size);
             refl.setLiveness(liveness);
         }
-        const float x = conditionInput(0.5f * (l + r), std::clamp(p[3], 0.1f, 400.0f), p[4], p[5], sr);
+        const float x = conditionInput(0.5f * (l + r), std::clamp(p[3], 0.1f, 400.0f), 20.0f /* no HPF */, p[5], sr);
         refl.tick(x, l, r);
         l *= kReflectionLevel;
         r *= kReflectionLevel;
     }
 
     static float triggerThreshold(float level) {
-        const float x = std::clamp(level, 1.0f, 100.0f) * 0.01f;
-        return 0.25f * x * x;   // PROVISIONAL mapping of TRG LEVEL
+        // PROVISIONAL mapping of TRG LEVEL: even steps in dB, -58 dBFS at 1 up to -4 dBFS at 100
+        return std::pow(10.0f, ((std::clamp(level, 1.0f, 100.0f) - 100.0f) * 0.55f - 4.0f) / 20.0f);
     }
 
     // Output trims so each structure sits near unity broadband level

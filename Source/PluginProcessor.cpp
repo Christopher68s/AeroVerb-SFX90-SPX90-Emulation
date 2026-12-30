@@ -14,13 +14,8 @@ AeroFX90AudioProcessor::AeroFX90AudioProcessor()
     rawBalance_        = apvts.getRawParameterValue("balance");
     rawOutLevel_       = apvts.getRawParameterValue("outLevel");
     rawBypass_         = apvts.getRawParameterValue("bypass");
-    rawMonoInput_      = apvts.getRawParameterValue("monoInput");
-    rawBitMode_        = apvts.getRawParameterValue("bitMode");
     rawRamModel_       = apvts.getRawParameterValue("ramModel");
-    rawClockRate_      = apvts.getRawParameterValue("clockRate");
     rawConverterDrive_ = apvts.getRawParameterValue("converterDrive");
-    rawNoiseFloor_     = apvts.getRawParameterValue("noiseFloor");
-    rawHiFiBypass_     = apvts.getRawParameterValue("hiFiBypass");
     rawMultiChain_     = apvts.getRawParameterValue("multiChain");
     rawChainMod_       = apvts.getRawParameterValue("chainMod");
     rawChainPitch_     = apvts.getRawParameterValue("chainPitch");
@@ -30,9 +25,7 @@ AeroFX90AudioProcessor::AeroFX90AudioProcessor()
     balanceObj_   = apvts.getParameter("balance");
     outLevelObj_  = apvts.getParameter("outLevel");
     bypassObj_    = apvts.getParameter("bypass");
-    bitModeObj_   = apvts.getParameter("bitMode");
     ramModelObj_  = apvts.getParameter("ramModel");
-    clockRateObj_ = apvts.getParameter("clockRate");
 
     for (int i = 0; i < aero::kMaxProgramParams; ++i) {
         const juce::String id = "param" + juce::String(i + 1);
@@ -69,40 +62,22 @@ juce::AudioProcessorValueTreeState::ParameterLayout AeroFX90AudioProcessor::crea
 
     for (int i = 0; i < aero::kMaxProgramParams; ++i) {
         juce::String id = "param" + juce::String(i + 1);
-        juce::String name = "Program Param " + juce::String(i + 1);
+        juce::String name = "Parameter " + juce::String(i + 1);
         params.push_back(std::make_unique<juce::AudioParameterFloat>(
             juce::ParameterID{id, 1}, name,
             juce::NormalisableRange<float>(0.0f, 1.0f, 0.0001f), 0.5f));
     }
 
     params.push_back(std::make_unique<juce::AudioParameterBool>(
-        juce::ParameterID{"bypass", 1}, "Hardware Bypass", false));
-
-    params.push_back(std::make_unique<juce::AudioParameterBool>(
-        juce::ParameterID{"monoInput", 1}, "Mono Input Mode", true));
+        juce::ParameterID{"bypass", 1}, "Bypass", false));
 
     params.push_back(std::make_unique<juce::AudioParameterChoice>(
-        juce::ParameterID{"bitMode", 1}, "Bit Depth Mode",
-        juce::StringArray{"12-Bit Linear", "12-Bit Companded", "16-Bit Linear PCM"}, 2));
-
-    params.push_back(std::make_unique<juce::AudioParameterChoice>(
-        juce::ParameterID{"ramModel", 1}, "DRAM Memory Model",
-        juce::StringArray{"SPX90 (1985 500ms)", "SPX90II (1986 2000ms)"}, 0));
-
-    params.push_back(std::make_unique<juce::AudioParameterFloat>(
-        juce::ParameterID{"clockRate", 1}, "DSP Clock Rate (Hz)",
-        juce::NormalisableRange<float>(15000.0f, 48000.0f, 10.0f), 31250.0f));
+        juce::ParameterID{"ramModel", 1}, "Model",
+        juce::StringArray{"SPX90", "SPX90 II"}, 0));
 
     params.push_back(std::make_unique<juce::AudioParameterFloat>(
         juce::ParameterID{"converterDrive", 1}, "Converter Drive (dB)",
         juce::NormalisableRange<float>(-12.0f, 18.0f, 0.1f), 0.0f));
-
-    params.push_back(std::make_unique<juce::AudioParameterFloat>(
-        juce::ParameterID{"noiseFloor", 1}, "Noise Floor (dB)",
-        juce::NormalisableRange<float>(-120.0f, -50.0f, 0.5f), -82.0f));
-
-    params.push_back(std::make_unique<juce::AudioParameterBool>(
-        juce::ParameterID{"hiFiBypass", 1}, "Hi-Fi Filter Bypass", false));
 
     params.push_back(std::make_unique<juce::AudioParameterBool>(
         juce::ParameterID{"multiChain", 1}, "Modern Multi-Chain Mode", false));
@@ -246,13 +221,13 @@ void AeroFX90AudioProcessor::syncDspFromState() {
     const float inKnob = rawInputLevel_ ? rawInputLevel_->load(std::memory_order_relaxed) : 7.5f;
     const float inLinear = (inKnob / 7.5f); // 7.5 = unity (0 dB), 10.0 = +2.5 dB boost
 
-    const int bitIdx    = rawBitMode_        ? static_cast<int>(rawBitMode_->load(std::memory_order_relaxed)) : 2;
+    const int bitIdx    = 2; // the SPX90 converters are 16-bit
     const int ramIdx    = rawRamModel_       ? static_cast<int>(rawRamModel_->load(std::memory_order_relaxed)) : 0;
-    const float clockHz = rawClockRate_      ? rawClockRate_->load(std::memory_order_relaxed) : 31250.0f;
+    const float clockHz = 31250.0f;
     const float driveDb = rawConverterDrive_ ? rawConverterDrive_->load(std::memory_order_relaxed) : 0.0f;
-    const float noiseDb = rawNoiseFloor_     ? rawNoiseFloor_->load(std::memory_order_relaxed) : -82.0f;
-    const bool hiFi     = rawHiFiBypass_     && rawHiFiBypass_->load(std::memory_order_relaxed) >= 0.5f;
-    const bool monoIn   = rawMonoInput_      && rawMonoInput_->load(std::memory_order_relaxed) >= 0.5f;
+    const float noiseDb = -82.0f;
+    const bool hiFi     = false;
+    const bool monoIn   = true; // one input, as on the unit
     const bool bypass   = rawBypass_         && rawBypass_->load(std::memory_order_relaxed) >= 0.5f;
 
     dspEngine_.setHardwareConfig(
@@ -365,6 +340,8 @@ void AeroFX90AudioProcessor::processBlock(juce::AudioBuffer<float>& buffer,
 
 // --- Front Panel Hardware Button Actions ---
 
+static constexpr int kTitleKeys = 15; // characters in a program title
+
 void AeroFX90AudioProcessor::pressMemoryUp() {
     std::lock_guard<std::mutex> lock(stateMutex_);
     if (panelMode_.load(std::memory_order_relaxed) == PanelDisplayMode::StoreTargetSelect) {
@@ -374,7 +351,8 @@ void AeroFX90AudioProcessor::pressMemoryUp() {
     }
     int cur = previewSlotIndex_.load(std::memory_order_relaxed);
     previewSlotIndex_.store((cur + 1) % aero::kTotalMemorySlots, std::memory_order_relaxed);
-    panelMode_.store(PanelDisplayMode::ProgramPlay, std::memory_order_relaxed);
+    if (panelMode_.load(std::memory_order_relaxed) != PanelDisplayMode::RecallTargetSelect)
+        panelMode_.store(PanelDisplayMode::ProgramPlay, std::memory_order_relaxed);
 }
 
 void AeroFX90AudioProcessor::pressMemoryDown() {
@@ -386,15 +364,26 @@ void AeroFX90AudioProcessor::pressMemoryDown() {
     }
     int cur = previewSlotIndex_.load(std::memory_order_relaxed);
     previewSlotIndex_.store((cur + aero::kTotalMemorySlots - 1) % aero::kTotalMemorySlots, std::memory_order_relaxed);
-    panelMode_.store(PanelDisplayMode::ProgramPlay, std::memory_order_relaxed);
+    if (panelMode_.load(std::memory_order_relaxed) != PanelDisplayMode::RecallTargetSelect)
+        panelMode_.store(PanelDisplayMode::ProgramPlay, std::memory_order_relaxed);
 }
 
 void AeroFX90AudioProcessor::pressRecall() {
+    {
+        std::lock_guard<std::mutex> lock(stateMutex_);
+        const auto mode = panelMode_.load(std::memory_order_relaxed);
+        if (mode != PanelDisplayMode::RecallTargetSelect && !(mode == PanelDisplayMode::ProgramPlay && isPreviewPending())) {
+            previewSlotIndex_.store(activeSlotIndex_.load(std::memory_order_relaxed), std::memory_order_relaxed);
+            panelMode_.store(PanelDisplayMode::RecallTargetSelect, std::memory_order_relaxed);
+            return;
+        }
+    }
     recallSlotDirectly(previewSlotIndex_.load(std::memory_order_relaxed));
 }
 
 void AeroFX90AudioProcessor::recallSlotDirectly(int slotIndexZeroBased) {
     recallSlot(slotIndexZeroBased, true);
+    updateHostDisplay(ChangeDetails().withProgramChanged(true));
 }
 
 void AeroFX90AudioProcessor::recallSlot(int slotIndexZeroBased, bool applyProgramLevels) {
@@ -467,10 +456,15 @@ void AeroFX90AudioProcessor::pressBypass() {
 
 void AeroFX90AudioProcessor::pressBalance() {
     std::lock_guard<std::mutex> lock(stateMutex_);
+    if (panelMode_.load(std::memory_order_relaxed) == PanelDisplayMode::UtilityEdit) { // cursor left
+        titleCursor_.store((titleCursor_.load(std::memory_order_relaxed) + kTitleKeys - 1) % kTitleKeys, std::memory_order_relaxed);
+        return;
+    }
     auto cur = panelMode_.load(std::memory_order_relaxed);
-    panelMode_.store((cur == PanelDisplayMode::BalanceEdit)
-        ? PanelDisplayMode::ProgramPlay
-        : PanelDisplayMode::BalanceEdit, std::memory_order_relaxed);
+    panelMode_.store(cur == PanelDisplayMode::BalanceEdit    ? PanelDisplayMode::OutLevelEdit
+                     : cur == PanelDisplayMode::OutLevelEdit ? PanelDisplayMode::ProgramPlay
+                                                             : PanelDisplayMode::BalanceEdit,
+                     std::memory_order_relaxed);
 }
 
 void AeroFX90AudioProcessor::pressOutLevel() {
@@ -492,14 +486,21 @@ int AeroFX90AudioProcessor::getActiveParamCount() const {
 
 void AeroFX90AudioProcessor::pressParam() {
     std::lock_guard<std::mutex> lock(stateMutex_);
-    int count = getActiveParamCount();
-    if (panelMode_.load(std::memory_order_relaxed) != PanelDisplayMode::ParamSelect) {
-        panelMode_.store(PanelDisplayMode::ParamSelect, std::memory_order_relaxed);
-        int cur = currentParamCursor_.load(std::memory_order_relaxed);
-        currentParamCursor_.store(std::clamp(cur, 0, count - 1), std::memory_order_relaxed);
-    } else {
-        int cur = currentParamCursor_.load(std::memory_order_relaxed);
-        currentParamCursor_.store((cur + 1) % count, std::memory_order_relaxed);
+    if (panelMode_.load(std::memory_order_relaxed) == PanelDisplayMode::UtilityEdit) { // cursor right
+        titleCursor_.store((titleCursor_.load(std::memory_order_relaxed) + 1) % kTitleKeys, std::memory_order_relaxed);
+        return;
+    }
+    const auto& metas = aero::Spx90PresetDatabase::getAlgorithmParamMeta(workingProgram_.algorithm);
+    int cur = std::clamp(currentParamCursor_.load(std::memory_order_relaxed), 0, aero::kMaxProgramParams - 1);
+    const bool entering = panelMode_.load(std::memory_order_relaxed) != PanelDisplayMode::ParamSelect;
+    panelMode_.store(PanelDisplayMode::ParamSelect, std::memory_order_relaxed);
+    if (entering && metas[static_cast<size_t>(cur)].active) return;
+    for (int step = 1; step <= aero::kMaxProgramParams; ++step) {
+        const int next = (cur + step) % aero::kMaxProgramParams;
+        if (metas[static_cast<size_t>(next)].active) {
+            currentParamCursor_.store(next, std::memory_order_relaxed);
+            break;
+        }
     }
 }
 
@@ -507,11 +508,40 @@ void AeroFX90AudioProcessor::pressUtility() {
     std::lock_guard<std::mutex> lock(stateMutex_);
     if (panelMode_.load(std::memory_order_relaxed) != PanelDisplayMode::UtilityEdit) {
         panelMode_.store(PanelDisplayMode::UtilityEdit, std::memory_order_relaxed);
-        currentUtilityCursor_.store(0, std::memory_order_relaxed);
+        titleCursor_.store(0, std::memory_order_relaxed);
     } else {
-        int cur = currentUtilityCursor_.load(std::memory_order_relaxed);
-        currentUtilityCursor_.store((cur + 1) % 3, std::memory_order_relaxed);
+        panelMode_.store(PanelDisplayMode::ProgramPlay, std::memory_order_relaxed);
     }
+}
+
+int AeroFX90AudioProcessor::getTitleCursor() const {
+    const bool editing = panelMode_.load(std::memory_order_relaxed) == PanelDisplayMode::UtilityEdit
+                         && activeSlotIndex_.load(std::memory_order_relaxed) >= aero::kNumRomPresets;
+    return editing ? titleCursor_.load(std::memory_order_relaxed) : -1;
+}
+
+static constexpr int kTitleLength = 15;
+static const std::string kTitleCharacters = " ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-&.,/+*#!";
+
+void AeroFX90AudioProcessor::changeTitleCharacter(int step) {
+    {
+        // Only user memories can be renamed
+        std::lock_guard<std::mutex> lock(stateMutex_);
+        const int slot = activeSlotIndex_.load(std::memory_order_relaxed);
+        if (slot < aero::kNumRomPresets) return;
+        std::string name = workingProgram_.name;
+        name.resize(kTitleLength, ' ');
+        const auto cursor = static_cast<size_t>(titleCursor_.load(std::memory_order_relaxed));
+        const int count = static_cast<int>(kTitleCharacters.size());
+        const auto found = kTitleCharacters.find(name[cursor]);
+        const int at = found == std::string::npos ? 0 : static_cast<int>(found);
+        name[cursor] = kTitleCharacters[static_cast<size_t>(((at + step) % count + count) % count)];
+        name.erase(name.find_last_not_of(' ') + 1);
+        workingProgram_.name = name;
+        cachedAudioProgram_.name = name;
+        memoryBank_[static_cast<size_t>(slot)].name = name;
+    }
+    updateHostDisplay(ChangeDetails().withProgramChanged(true));
 }
 
 void AeroFX90AudioProcessor::pressMidiTrigger() {
@@ -532,16 +562,23 @@ void AeroFX90AudioProcessor::pressMidiTrigger() {
     dspEngine_.handleMidiNoteOn(note, 100);
 }
 
+static float panelStep(const aero::ParamMeta& m, float value) {
+    const bool isTime = m.format == aero::ParamFormat::FloatMilliseconds && m.maxVal > 1000.0f;
+    if (!isTime) return m.step;
+    if (value >= 10000.0f) return 1000.0f;
+    if (value >= 1000.0f) return 100.0f;
+    if (value >= 100.0f) return 10.0f;
+    return m.step;
+}
+
 void AeroFX90AudioProcessor::pressValueUp(bool coarse) {
     float mult = coarse ? 5.0f : 1.0f;
     PanelDisplayMode mode;
     int paramIdx = 0;
-    int utilIdx = 0;
     {
         std::lock_guard<std::mutex> lock(stateMutex_);
         mode = panelMode_.load(std::memory_order_relaxed);
         paramIdx = currentParamCursor_.load(std::memory_order_relaxed);
-        utilIdx = currentUtilityCursor_.load(std::memory_order_relaxed);
         if (mode == PanelDisplayMode::ProgramPlay) {
             mode = PanelDisplayMode::ParamSelect;
             panelMode_.store(mode, std::memory_order_relaxed);
@@ -561,23 +598,8 @@ void AeroFX90AudioProcessor::pressValueUp(bool coarse) {
             outLevelObj_->setValueNotifyingHost(outLevelObj_->convertTo0to1(next));
         programModified_.store(true, std::memory_order_relaxed);
     } else if (mode == PanelDisplayMode::UtilityEdit) {
-        if (utilIdx == 0) {
-            int cur = rawBitMode_ ? static_cast<int>(rawBitMode_->load(std::memory_order_relaxed)) : 2;
-            int next = (cur + 1) % 3;
-            if (bitModeObj_)
-                bitModeObj_->setValueNotifyingHost(bitModeObj_->convertTo0to1(static_cast<float>(next)));
-        } else if (utilIdx == 1) {
-            int cur = rawRamModel_ ? static_cast<int>(rawRamModel_->load(std::memory_order_relaxed)) : 0;
-            int next = 1 - cur;
-            if (ramModelObj_)
-                ramModelObj_->setValueNotifyingHost(ramModelObj_->convertTo0to1(static_cast<float>(next)));
-        } else {
-            float cur = rawClockRate_ ? rawClockRate_->load(std::memory_order_relaxed) : 31250.0f;
-            float next = std::clamp(cur + 250.0f * mult, 15000.0f, 48000.0f);
-            if (clockRateObj_)
-                clockRateObj_->setValueNotifyingHost(clockRateObj_->convertTo0to1(next));
-        }
-    } else if (mode == PanelDisplayMode::StoreTargetSelect) {
+        changeTitleCharacter(1);
+    } else if (mode == PanelDisplayMode::StoreTargetSelect || mode == PanelDisplayMode::RecallTargetSelect) {
         pressMemoryUp();
     } else if (mode == PanelDisplayMode::ParamSelect) {
         {
@@ -587,7 +609,7 @@ void AeroFX90AudioProcessor::pressValueUp(bool coarse) {
             if (m.active) {
                 float cur = workingProgram_.params[static_cast<size_t>(paramIdx)];
                 if (m.format == aero::ParamFormat::BaseKey && cur < 36.0f) cur = 59.0f;
-                float next = std::clamp(cur + m.step * mult, m.minVal, m.maxVal);
+                float next = std::clamp(cur + panelStep(m, cur) * mult, m.minVal, m.maxVal);
                 workingProgram_.params[static_cast<size_t>(paramIdx)] = next;
                 programModified_.store(true, std::memory_order_relaxed);
             }
@@ -600,12 +622,10 @@ void AeroFX90AudioProcessor::pressValueDown(bool coarse) {
     float mult = coarse ? 5.0f : 1.0f;
     PanelDisplayMode mode;
     int paramIdx = 0;
-    int utilIdx = 0;
     {
         std::lock_guard<std::mutex> lock(stateMutex_);
         mode = panelMode_.load(std::memory_order_relaxed);
         paramIdx = currentParamCursor_.load(std::memory_order_relaxed);
-        utilIdx = currentUtilityCursor_.load(std::memory_order_relaxed);
         if (mode == PanelDisplayMode::ProgramPlay) {
             mode = PanelDisplayMode::ParamSelect;
             panelMode_.store(mode, std::memory_order_relaxed);
@@ -625,23 +645,8 @@ void AeroFX90AudioProcessor::pressValueDown(bool coarse) {
             outLevelObj_->setValueNotifyingHost(outLevelObj_->convertTo0to1(next));
         programModified_.store(true, std::memory_order_relaxed);
     } else if (mode == PanelDisplayMode::UtilityEdit) {
-        if (utilIdx == 0) {
-            int cur = rawBitMode_ ? static_cast<int>(rawBitMode_->load(std::memory_order_relaxed)) : 2;
-            int next = (cur + 2) % 3;
-            if (bitModeObj_)
-                bitModeObj_->setValueNotifyingHost(bitModeObj_->convertTo0to1(static_cast<float>(next)));
-        } else if (utilIdx == 1) {
-            int cur = rawRamModel_ ? static_cast<int>(rawRamModel_->load(std::memory_order_relaxed)) : 0;
-            int next = 1 - cur;
-            if (ramModelObj_)
-                ramModelObj_->setValueNotifyingHost(ramModelObj_->convertTo0to1(static_cast<float>(next)));
-        } else {
-            float cur = rawClockRate_ ? rawClockRate_->load(std::memory_order_relaxed) : 31250.0f;
-            float next = std::clamp(cur - 250.0f * mult, 15000.0f, 48000.0f);
-            if (clockRateObj_)
-                clockRateObj_->setValueNotifyingHost(clockRateObj_->convertTo0to1(next));
-        }
-    } else if (mode == PanelDisplayMode::StoreTargetSelect) {
+        changeTitleCharacter(-1);
+    } else if (mode == PanelDisplayMode::StoreTargetSelect || mode == PanelDisplayMode::RecallTargetSelect) {
         pressMemoryDown();
     } else if (mode == PanelDisplayMode::ParamSelect) {
         {
@@ -650,7 +655,7 @@ void AeroFX90AudioProcessor::pressValueDown(bool coarse) {
             const auto& m = metas[static_cast<size_t>(paramIdx)];
             if (m.active) {
                 float cur = workingProgram_.params[static_cast<size_t>(paramIdx)];
-                float next = std::clamp(cur - m.step * mult, m.minVal, m.maxVal);
+                float next = std::clamp(cur - panelStep(m, cur - 0.01f) * mult, m.minVal, m.maxVal);
                 if (m.format == aero::ParamFormat::BaseKey && next < 36.0f) next = 0.0f;
                 workingProgram_.params[static_cast<size_t>(paramIdx)] = next;
                 programModified_.store(true, std::memory_order_relaxed);
@@ -722,7 +727,6 @@ void AeroFX90AudioProcessor::getLcdLines(std::string& outLine1, std::string& out
     const int activeSlot = activeSlotIndex_.load(std::memory_order_relaxed);
     const int previewSlot = previewSlotIndex_.load(std::memory_order_relaxed);
     const int paramCursor = currentParamCursor_.load(std::memory_order_relaxed);
-    const int utilCursor = currentUtilityCursor_.load(std::memory_order_relaxed);
     const int storeSlot = storeTargetSlotIndex_.load(std::memory_order_relaxed);
 
     char l1[32]{};
@@ -770,29 +774,25 @@ void AeroFX90AudioProcessor::getLcdLines(std::string& outLine1, std::string& out
         case PanelDisplayMode::OutLevelEdit:
             std::snprintf(l2, sizeof(l2), "OUT LVL =  %3.0f%% ", workingProgram_.outLevel);
             break;
-        case PanelDisplayMode::UtilityEdit: {
-            if (utilCursor == 0) {
-                int bm = rawBitMode_ ? static_cast<int>(rawBitMode_->load(std::memory_order_relaxed)) : 2;
-                const char* bNames[3] = {"12B LIN", "12B CMP", "16B PCM"};
-                std::snprintf(l2, sizeof(l2), "DAC BIT =%7.7s", bNames[std::clamp(bm, 0, 2)]);
-            } else if (utilCursor == 1) {
-                std::snprintf(l2, sizeof(l2), "MEM MDL = %s",
-                              ramModel == aero::RamModel::Spx90_MkII ? "SPX90II" : "SPX90-1");
+        case PanelDisplayMode::UtilityEdit:
+            if (activeSlot < aero::kNumRomPresets) {
+                std::snprintf(l2, sizeof(l2), "TITLE: #31-90   ");
             } else {
-                float clk = (rawClockRate_ ? rawClockRate_->load(std::memory_order_relaxed) : 31250.0f) * 0.001f;
-                std::snprintf(l2, sizeof(l2), "CLOCK   =%5.2fkHz", clk);
+                std::snprintf(l1, sizeof(l1), "%-16.16s", workingProgram_.name.c_str());
+                std::snprintf(l2, sizeof(l2), "EDIT TITLE    %02d", titleCursor_.load(std::memory_order_relaxed) + 1);
             }
             break;
-        }
         case PanelDisplayMode::MidiEdit: {
-            static const char* kNotes[12] = {"C","C#","D","D#","E","F","F#","G","G#","A","A#","B"};
-            int n = std::clamp(lastMidiNoteReceived_.load(std::memory_order_relaxed), 0, 127);
-            std::snprintf(l2, sizeof(l2), "MIDI KEY=  %s%d  ", kNotes[n % 12], (n / 12) - 2);
+            std::snprintf(l2, sizeof(l2), "    TRIGGER     ");
             break;
         }
         case PanelDisplayMode::StoreTargetSelect:
             std::snprintf(l1, sizeof(l1), "STORE TO MEM #%02d", storeSlot + 1);
             std::snprintf(l2, sizeof(l2), "PRESS [STORE]   ");
+            break;
+        case PanelDisplayMode::RecallTargetSelect:
+            std::snprintf(l1, sizeof(l1), "RECALL MEM #%02d  ", previewSlot + 1);
+            std::snprintf(l2, sizeof(l2), "%-16.16s", memoryBank_[static_cast<size_t>(previewSlot)].name.c_str());
             break;
         case PanelDisplayMode::StoreReadOnlyError:
             std::snprintf(l1, sizeof(l1), "#1~#30 READ ONLY");

@@ -42,6 +42,8 @@ private:
     void timerCallback() override;
     void toggleModernView();
     void syncProgramKnobsFromProcessor();
+    void blinkTitleCursor(std::string& line) const;
+    void dimChainKeys();
 
     void drawRackFaceplate(juce::Graphics& g, juce::Rectangle<int> bounds);
     void renderStaticRackFaceplate(juce::Graphics& g, juce::Rectangle<int> bounds);
@@ -85,38 +87,42 @@ private:
 
     // Cluster 3: UTILITY | FOOT TRIGGER / BYPASS
     juce::TextButton utilityBtn_{"UTILITY"};
-    juce::TextButton midiTrigBtn_{"FOOT\nTRIGGER"};
+    juce::TextButton midiTrigBtn_{"TRIGGER"};
     juce::TextButton bypassBtn_{"BYPASS"};
 
     // Drawer Toggle
-    juce::TextButton modernViewToggleBtn_{"STUDIO VIEW ▼"};
+    juce::TextButton modernViewToggleBtn_{"ALL CONTROLS ▼"};
 
     // --- Modern Studio View Controls ---
     juce::ComboBox presetSelector_;
     std::array<juce::Slider, aero::kMaxProgramParams> progParamSliders_;
     std::array<juce::Label, aero::kMaxProgramParams> progParamLabels_;
 
+    // Settings with a few fixed choices are shown as a stack of switches instead of a knob.
+    static constexpr int kMaxSwitchChoices = 4;
+    std::array<std::array<juce::TextButton, kMaxSwitchChoices>, aero::kMaxProgramParams> progParamSwitches_;
+    std::array<int, aero::kMaxProgramParams> slotChoices_{}; // 0 = knob
+    std::array<bool, aero::kMaxProgramParams> slotActive_{};
+    void showSwitchValue(int slot, float value);
+    bool hostShowsProgramList() const {
+        return audioProcessor.wrapperType == juce::AudioProcessor::wrapperType_VST3;
+    }
+
     juce::Slider modernBalanceSlider_;
     juce::Label modernBalanceLabel_;
     juce::Slider modernOutLevelSlider_;
     juce::Label modernOutLevelLabel_;
 
-    juce::ComboBox bitDepthCombo_;
     juce::ComboBox ramModelCombo_;
-    juce::Slider clockRateSlider_;
-    juce::Label clockRateLabel_;
     juce::Slider converterDriveSlider_;
     juce::Label converterDriveLabel_;
-    juce::Slider noiseFloorSlider_;
-    juce::Label noiseFloorLabel_;
-    juce::ToggleButton hiFiBypassToggle_{"HI-FI FILTER BYPASS"};
 
     // Multi-Chain Controls
-    juce::ToggleButton multiChainToggle_{"ENABLE MULTI-CHAIN"};
-    juce::ToggleButton chainModToggle_{"MOD (SYMPHONIC)"};
-    juce::ToggleButton chainPitchToggle_{"PITCH (DETUNE C)"};
-    juce::ToggleButton chainDelayToggle_{"DELAY (ECHO)"};
-    juce::ToggleButton chainReverbToggle_{"REVERB (HALL)"};
+    juce::TextButton multiChainToggle_{"CHAIN MODE"};
+    juce::TextButton chainModToggle_{"SYMPHONIC"};
+    juce::TextButton chainPitchToggle_{"PITCH C"};
+    juce::TextButton chainDelayToggle_{"ECHO"};
+    juce::TextButton chainReverbToggle_{"HALL REVERB"};
 
     using SliderAttachment = juce::AudioProcessorValueTreeState::SliderAttachment;
     using ComboBoxAttachment = juce::AudioProcessorValueTreeState::ComboBoxAttachment;
@@ -125,12 +131,8 @@ private:
     std::unique_ptr<SliderAttachment> inputLevelAtt_;
     std::unique_ptr<SliderAttachment> balanceAtt_;
     std::unique_ptr<SliderAttachment> outLevelAtt_;
-    std::unique_ptr<ComboBoxAttachment> bitDepthAtt_;
     std::unique_ptr<ComboBoxAttachment> ramModelAtt_;
-    std::unique_ptr<SliderAttachment> clockRateAtt_;
     std::unique_ptr<SliderAttachment> converterDriveAtt_;
-    std::unique_ptr<SliderAttachment> noiseFloorAtt_;
-    std::unique_ptr<ButtonAttachment> hiFiBypassAtt_;
     std::unique_ptr<ButtonAttachment> multiChainAtt_;
     std::unique_ptr<ButtonAttachment> chainModAtt_;
     std::unique_ptr<ButtonAttachment> chainPitchAtt_;

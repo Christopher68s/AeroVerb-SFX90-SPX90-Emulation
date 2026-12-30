@@ -20,7 +20,8 @@ public:
         MidiEdit,
         StoreTargetSelect,
         StoreReadOnlyError,
-        StoreCompletedMsg
+        StoreCompletedMsg,
+        RecallTargetSelect
     };
 
     AeroFX90AudioProcessor();
@@ -61,6 +62,9 @@ public:
     void pressOutLevel();
     void pressParam();
     void pressUtility();
+    // UTILITY names user programs, as on the SPX90. Its MIDI pages are left to the DAW.
+    // Character position being edited, or -1 when not editing a title
+    int getTitleCursor() const;
     void pressMidiTrigger();
     void pressValueUp(bool coarse = false);
     void pressValueDown(bool coarse = false);
@@ -111,7 +115,8 @@ private:
     std::atomic<int> previewSlotIndex_{14};
     std::atomic<int> storeTargetSlotIndex_{30}; // Default first user RAM slot (#31)
     std::atomic<int> currentParamCursor_{0};
-    std::atomic<int> currentUtilityCursor_{0};
+    std::atomic<int> titleCursor_{0};
+    void changeTitleCharacter(int step);        // UP/DOWN in UTILITY
     std::atomic<bool> programModified_{false};
     std::atomic<PanelDisplayMode> panelMode_{PanelDisplayMode::ProgramPlay};
     std::atomic<double> currentTailSeconds_{5.0};
@@ -126,13 +131,8 @@ private:
     std::atomic<float>* rawBalance_        = nullptr;
     std::atomic<float>* rawOutLevel_       = nullptr;
     std::atomic<float>* rawBypass_         = nullptr;
-    std::atomic<float>* rawMonoInput_      = nullptr;
-    std::atomic<float>* rawBitMode_        = nullptr;
     std::atomic<float>* rawRamModel_       = nullptr;
-    std::atomic<float>* rawClockRate_      = nullptr;
     std::atomic<float>* rawConverterDrive_ = nullptr;
-    std::atomic<float>* rawNoiseFloor_     = nullptr;
-    std::atomic<float>* rawHiFiBypass_     = nullptr;
     std::atomic<float>* rawMultiChain_     = nullptr;
     std::atomic<float>* rawChainMod_       = nullptr;
     std::atomic<float>* rawChainPitch_     = nullptr;
@@ -143,9 +143,7 @@ private:
     juce::RangedAudioParameter* balanceObj_   = nullptr;
     juce::RangedAudioParameter* outLevelObj_  = nullptr;
     juce::RangedAudioParameter* bypassObj_    = nullptr;
-    juce::RangedAudioParameter* bitModeObj_   = nullptr;
     juce::RangedAudioParameter* ramModelObj_  = nullptr;
-    juce::RangedAudioParameter* clockRateObj_ = nullptr;
 
     aero::Spx90DspEngine dspEngine_;
 

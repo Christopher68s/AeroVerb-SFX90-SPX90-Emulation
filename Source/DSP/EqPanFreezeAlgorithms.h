@@ -174,8 +174,8 @@ private:
 
     // Trigger level to linear threshold. PROVISIONAL mapping.
     static float triggerThreshold(float level) {
-        const float x = std::clamp(level, 1.0f, 100.0f) * 0.01f;
-        return 0.25f * x * x;
+        // Same PROVISIONAL mapping as REVERB & GATE: even steps in dB, up to -4 dBFS at 100
+        return std::pow(10.0f, ((std::clamp(level, 1.0f, 100.0f) - 100.0f) * 0.55f - 4.0f) / 20.0f);
     }
 
     // Shared trigger path: negative TRG DELAY delays the audio (look-ahead), positive delays the

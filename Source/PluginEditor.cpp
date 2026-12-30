@@ -71,6 +71,8 @@ Glyph5x7 get5x7Glyph(char ch) {
         case '%': return {{0x18, 0x19, 0x02, 0x04, 0x08, 0x13, 0x03}};
         case '/': return {{0x01, 0x02, 0x02, 0x04, 0x08, 0x08, 0x10}};
         case '*': return {{0x00, 0x04, 0x15, 0x0E, 0x15, 0x04, 0x00}};
+        case '_': return {{0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x1F}};
+        case '&': return {{0x0C, 0x12, 0x14, 0x08, 0x15, 0x12, 0x0D}};
         case '#': return {{0x0A, 0x1F, 0x0A, 0x0A, 0x1F, 0x0A, 0x00}};
         case '~': return {{0x00, 0x00, 0x08, 0x15, 0x02, 0x00, 0x00}};
         case '<': return {{0x02, 0x04, 0x08, 0x10, 0x08, 0x04, 0x02}};
@@ -100,7 +102,7 @@ AeroHardwareLookAndFeel::AeroHardwareLookAndFeel() {
     setColour(juce::ComboBox::outlineColourId, juce::Colour(0xff2c3842));
     setColour(juce::PopupMenu::backgroundColourId, juce::Colour(0xff10151a));
     setColour(juce::PopupMenu::textColourId, juce::Colour(0xffe2eaf0));
-    setColour(juce::PopupMenu::highlightedBackgroundColourId, juce::Colour(0xff00c8be));
+    setColour(juce::PopupMenu::highlightedBackgroundColourId, juce::Colour(0xffa8ff20));
     setColour(juce::PopupMenu::highlightedTextColourId, juce::Colour(0xff080c10));
 }
 
@@ -115,31 +117,13 @@ void AeroHardwareLookAndFeel::drawRotarySlider(juce::Graphics& g, int x, int y, 
     const float rw = radius * 2.0f;
     const float angle = rotaryStartAngle + sliderPos * (rotaryEndAngle - rotaryStartAngle);
 
-    // Subtle glowing retro-fi track & active arc on Studio View knobs
-    const bool isStudioKnob = (slider.getTextBoxPosition() != juce::Slider::NoTextBox);
-    if (isStudioKnob && slider.isEnabled()) {
-        juce::Path trackArc;
-        trackArc.addCentredArc(centreX, centreY, radius + 4.0f, radius + 4.0f,
-                               0.0f, rotaryStartAngle, rotaryEndAngle, true);
-        g.setColour(juce::Colour(0xff1c242c));
-        g.strokePath(trackArc, juce::PathStrokeType(2.5f));
-
-        juce::Path valArc;
-        valArc.addCentredArc(centreX, centreY, radius + 4.0f, radius + 4.0f,
-                             0.0f, rotaryStartAngle, angle, true);
-        g.setColour(juce::Colour(0xff00e2d6).withAlpha(0.35f));
-        g.strokePath(valArc, juce::PathStrokeType(5.0f));
-        g.setColour(juce::Colour(0xff00e2d6));
-        g.strokePath(valArc, juce::PathStrokeType(2.2f));
-    }
-
     // 11 white radial tick marks around perimeter (matching SPX90 INPUT knob)
-    g.setColour(isStudioKnob ? juce::Colour(0xff8fa0b0) : juce::Colour(0xffe8ecf0));
+    g.setColour(juce::Colour(0xffe8ecf0).withAlpha(slider.isEnabled() ? 1.0f : 0.3f));
     for (int i = 0; i <= 10; ++i) {
         float t = static_cast<float>(i) / 10.0f;
         float a = rotaryStartAngle + t * (rotaryEndAngle - rotaryStartAngle) - juce::MathConstants<float>::halfPi;
-        float r1 = radius + (isStudioKnob ? 6.0f : 2.5f);
-        float r2 = radius + (isStudioKnob ? 9.0f : 6.5f);
+        float r1 = radius + 2.5f;
+        float r2 = radius + 6.5f;
         g.drawLine(centreX + std::cos(a) * r1, centreY + std::sin(a) * r1,
                    centreX + std::cos(a) * r2, centreY + std::sin(a) * r2, 1.5f);
     }
@@ -260,7 +244,7 @@ void AeroHardwareLookAndFeel::drawButtonText(juce::Graphics& g, juce::TextButton
     }
 
     // Horizontal Ruby-Red LED lens bar on PARAMETER and BYPASS buttons
-    const bool hasRedLedBar = txt.startsWith("PARAM") || (txt == "BYPASS");
+    const bool hasRedLedBar = txt.startsWith("PARAM") || (txt == "BYPASS") || button.getProperties().contains("ledBar");
     if (hasRedLedBar) {
         juce::Rectangle<float> ledRect(b.getCentreX() - 10.5f, b.getY() + 6.0f, 21.0f, 5.0f);
         bool lit = button.getToggleState();
@@ -287,9 +271,22 @@ void AeroHardwareLookAndFeel::drawButtonText(juce::Graphics& g, juce::TextButton
         b.removeFromTop(12.0f);
     }
 
+    if (button.getProperties().contains("lamp")) {
+        const juce::Rectangle<float> lamp(b.getX() + 8.0f, b.getCentreY() - 2.5f, 10.0f, 5.0f);
+        g.setColour(juce::Colour(0xff090404));
+        g.fillRoundedRectangle(lamp.expanded(1.0f), 1.5f);
+        if (button.getToggleState()) {
+            g.setColour(juce::Colour(0xffff1a1a).withAlpha(0.42f));
+            g.fillRoundedRectangle(lamp.expanded(3.0f), 3.0f);
+        }
+        g.setColour(juce::Colour(button.getToggleState() ? 0xffff2e24 : 0xff4a1012));
+        g.fillRoundedRectangle(lamp, 1.0f);
+        b.removeFromLeft(18.0f);
+    }
+
     auto font = juce::Font(juce::FontOptions(10.0f, juce::Font::bold));
     g.setFont(font);
-    g.setColour(txt.contains("STUDIO VIEW") ? juce::Colour(0xff00e2d6) : juce::Colour(0xfff0f4f8));
+    g.setColour(juce::Colour(0xfff0f4f8));
     g.drawFittedText(txt, b.toNearestInt().reduced(3, 2), juce::Justification::centred, 2);
 }
 
@@ -365,7 +362,7 @@ AeroFX90AudioProcessorEditor::AeroFX90AudioProcessorEditor(AeroFX90AudioProcesso
     memUpBtn_.setVisible(false);
     memDownBtn_.setVisible(false);
 
-    modernViewToggleBtn_.setButtonText(juce::CharPointer_UTF8("STUDIO VIEW \xe2\x96\xbc"));
+    modernViewToggleBtn_.setButtonText(juce::CharPointer_UTF8("ALL CONTROLS \xe2\x96\xbc"));
     modernViewToggleBtn_.onClick = [this]() { toggleModernView(); };
     addAndMakeVisible(modernViewToggleBtn_);
 
@@ -395,10 +392,23 @@ AeroFX90AudioProcessorEditor::AeroFX90AudioProcessorEditor(AeroFX90AudioProcesso
         };
         addAndMakeVisible(s);
 
+        for (int k = 0; k < kMaxSwitchChoices; ++k) {
+            auto& b = progParamSwitches_[static_cast<size_t>(i)][static_cast<size_t>(k)];
+            b.getProperties().set("lamp", true); // drawn by the hardware look and feel
+            b.onClick = [this, i, k]() {
+                const auto& m = audioProcessor.getCurrentParamMetas()[static_cast<size_t>(i)];
+                const float value = m.minVal + static_cast<float>(k);
+                audioProcessor.setActiveProgramParamValue(i, value);
+                showSwitchValue(i, value);
+                repaint();
+            };
+            addChildComponent(b);
+        }
+
         auto& lbl = progParamLabels_[static_cast<size_t>(i)];
         lbl.setJustificationType(juce::Justification::centred);
-        lbl.setFont(juce::Font(juce::FontOptions(11.5f, juce::Font::bold)));
-        lbl.setColour(juce::Label::textColourId, juce::Colour(0xffdce6f0));
+        lbl.setFont(juce::Font(juce::FontOptions(10.0f, juce::Font::bold)));
+        lbl.setColour(juce::Label::textColourId, juce::Colour(0xffedf2f7));
         addAndMakeVisible(lbl);
     }
 
@@ -411,57 +421,47 @@ AeroFX90AudioProcessorEditor::AeroFX90AudioProcessorEditor(AeroFX90AudioProcesso
     balanceAtt_ = std::make_unique<SliderAttachment>(audioProcessor.apvts, "balance", modernBalanceSlider_);
     outLevelAtt_ = std::make_unique<SliderAttachment>(audioProcessor.apvts, "outLevel", modernOutLevelSlider_);
 
-    modernBalanceLabel_.setText("MIX BALANCE", juce::dontSendNotification);
+    modernBalanceLabel_.setText("BALANCE", juce::dontSendNotification);
     modernBalanceLabel_.setJustificationType(juce::Justification::centred);
-    modernBalanceLabel_.setFont(juce::Font(juce::FontOptions(11.5f, juce::Font::bold)));
-    modernBalanceLabel_.setColour(juce::Label::textColourId, juce::Colour(0xff00e2d6));
+    modernBalanceLabel_.setFont(juce::Font(juce::FontOptions(10.0f, juce::Font::bold)));
+    modernBalanceLabel_.setColour(juce::Label::textColourId, juce::Colour(0xffedf2f7));
     addAndMakeVisible(modernBalanceLabel_);
 
     modernOutLevelLabel_.setText("OUTPUT LEVEL", juce::dontSendNotification);
     modernOutLevelLabel_.setJustificationType(juce::Justification::centred);
-    modernOutLevelLabel_.setFont(juce::Font(juce::FontOptions(11.5f, juce::Font::bold)));
-    modernOutLevelLabel_.setColour(juce::Label::textColourId, juce::Colour(0xff00e2d6));
+    modernOutLevelLabel_.setFont(juce::Font(juce::FontOptions(10.0f, juce::Font::bold)));
+    modernOutLevelLabel_.setColour(juce::Label::textColourId, juce::Colour(0xffedf2f7));
     addAndMakeVisible(modernOutLevelLabel_);
 
-    bitDepthCombo_.addItemList({"12-Bit Linear", "12-Bit Companded", "16-Bit Linear PCM"}, 1);
-    addAndMakeVisible(bitDepthCombo_);
-    bitDepthAtt_ = std::make_unique<ComboBoxAttachment>(audioProcessor.apvts, "bitMode", bitDepthCombo_);
 
-    ramModelCombo_.addItemList({"SPX90 MkI (500 ms DRAM)", "SPX90II MkII (2000 ms DRAM)"}, 1);
+    ramModelCombo_.addItemList({"SPX90", "SPX90 II"}, 1);
     addAndMakeVisible(ramModelCombo_);
     ramModelAtt_ = std::make_unique<ComboBoxAttachment>(audioProcessor.apvts, "ramModel", ramModelCombo_);
 
-    for (auto* sl : {&clockRateSlider_, &converterDriveSlider_, &noiseFloorSlider_}) {
+    for (auto* sl : {&converterDriveSlider_}) {
         sl->setSliderStyle(juce::Slider::RotaryHorizontalVerticalDrag);
         sl->setTextBoxStyle(juce::Slider::TextBoxBelow, false, 80, 18);
         addAndMakeVisible(*sl);
     }
-    clockRateSlider_.setTextValueSuffix(" Hz");
     converterDriveSlider_.setTextValueSuffix(" dB");
-    noiseFloorSlider_.setTextValueSuffix(" dB");
 
-    clockRateAtt_ = std::make_unique<SliderAttachment>(audioProcessor.apvts, "clockRate", clockRateSlider_);
     converterDriveAtt_ = std::make_unique<SliderAttachment>(audioProcessor.apvts, "converterDrive", converterDriveSlider_);
-    noiseFloorAtt_ = std::make_unique<SliderAttachment>(audioProcessor.apvts, "noiseFloor", noiseFloorSlider_);
 
-    clockRateLabel_.setText("DSP CLOCK", juce::dontSendNotification);
-    converterDriveLabel_.setText("ADC DRIVE", juce::dontSendNotification);
-    noiseFloorLabel_.setText("NOISE FLOOR", juce::dontSendNotification);
-    for (auto* l : {&clockRateLabel_, &converterDriveLabel_, &noiseFloorLabel_}) {
+    converterDriveLabel_.setText("DRIVE", juce::dontSendNotification);
+    for (auto* l : {&converterDriveLabel_}) {
         l->setJustificationType(juce::Justification::centred);
-        l->setFont(juce::Font(juce::FontOptions(11.0f, juce::Font::bold)));
-        l->setColour(juce::Label::textColourId, juce::Colour(0xffb4d2dc));
+        l->setFont(juce::Font(juce::FontOptions(10.0f, juce::Font::bold)));
+        l->setColour(juce::Label::textColourId, juce::Colour(0xffedf2f7));
         addAndMakeVisible(*l);
     }
 
-    for (auto* tb : {&hiFiBypassToggle_, &multiChainToggle_, &chainModToggle_,
+    for (auto* tb : {&multiChainToggle_, &chainModToggle_,
                      &chainPitchToggle_, &chainDelayToggle_, &chainReverbToggle_}) {
-        tb->setColour(juce::ToggleButton::textColourId, juce::Colour(0xffe2eaf2));
-        tb->setColour(juce::ToggleButton::tickColourId, juce::Colour(0xffa6ff1a));
+        tb->setClickingTogglesState(true);
+        tb->getProperties().set("ledBar", true);
         addAndMakeVisible(*tb);
     }
 
-    hiFiBypassAtt_  = std::make_unique<ButtonAttachment>(audioProcessor.apvts, "hiFiBypass", hiFiBypassToggle_);
     multiChainAtt_  = std::make_unique<ButtonAttachment>(audioProcessor.apvts, "multiChain", multiChainToggle_);
     chainModAtt_    = std::make_unique<ButtonAttachment>(audioProcessor.apvts, "chainMod", chainModToggle_);
     chainPitchAtt_  = std::make_unique<ButtonAttachment>(audioProcessor.apvts, "chainPitch", chainPitchToggle_);
@@ -469,6 +469,21 @@ AeroFX90AudioProcessorEditor::AeroFX90AudioProcessorEditor(AeroFX90AudioProcesso
     chainReverbAtt_ = std::make_unique<ButtonAttachment>(audioProcessor.apvts, "chainReverb", chainReverbToggle_);
 
     setResizable(false, false);
+    // Readouts and selectors use the unit's green-on-black display colours
+    const juce::Colour lcdInk(0xffa8ff20), lcdBack(0xff081404), lcdEdge(0xff244214);
+    for (int i = 0; i < getNumChildComponents(); ++i) {
+        if (auto* sl = dynamic_cast<juce::Slider*>(getChildComponent(i))) {
+            sl->setColour(juce::Slider::textBoxTextColourId, lcdInk);
+            sl->setColour(juce::Slider::textBoxBackgroundColourId, lcdBack);
+            sl->setColour(juce::Slider::textBoxOutlineColourId, lcdEdge);
+        } else if (auto* box = dynamic_cast<juce::ComboBox*>(getChildComponent(i))) {
+            box->setColour(juce::ComboBox::textColourId, lcdInk);
+            box->setColour(juce::ComboBox::backgroundColourId, lcdBack);
+            box->setColour(juce::ComboBox::outlineColourId, lcdEdge);
+            box->setColour(juce::ComboBox::arrowColourId, lcdInk);
+        }
+    }
+
     setSize(aero_ui::kRackWidth, aero_ui::kRackHeight);
 
     syncProgramKnobsFromProcessor();
@@ -505,7 +520,7 @@ AeroFX90AudioProcessorEditor::AeroFX90AudioProcessorEditor(AeroFX90AudioProcesso
         {
             showModernView_ = true;
             drawerAnimProgress_ = 1.0f;
-            modernViewToggleBtn_.setButtonText(juce::CharPointer_UTF8("STUDIO VIEW \xe2\x96\xb2"));
+            modernViewToggleBtn_.setButtonText(juce::CharPointer_UTF8("ALL CONTROLS \xe2\x96\xb2"));
             setSize(aero_ui::kRackWidth, aero_ui::kRackHeight + aero_ui::kDrawerHeight);
 
             juce::PNGImageFormat png;
@@ -517,7 +532,7 @@ AeroFX90AudioProcessorEditor::AeroFX90AudioProcessorEditor(AeroFX90AudioProcesso
 
             showModernView_ = false;
             drawerAnimProgress_ = 0.0f;
-            modernViewToggleBtn_.setButtonText(juce::CharPointer_UTF8("STUDIO VIEW \xe2\x96\xbc"));
+            modernViewToggleBtn_.setButtonText(juce::CharPointer_UTF8("ALL CONTROLS \xe2\x96\xbc"));
             setSize(aero_ui::kRackWidth, aero_ui::kRackHeight);
         }
 
@@ -535,7 +550,36 @@ AeroFX90AudioProcessorEditor::~AeroFX90AudioProcessorEditor() {
 void AeroFX90AudioProcessorEditor::toggleModernView() {
     showModernView_ = !showModernView_;
     modernViewToggleBtn_.setButtonText(
-        juce::CharPointer_UTF8(showModernView_ ? "STUDIO VIEW \xe2\x96\xb2" : "STUDIO VIEW \xe2\x96\xbc"));
+        juce::CharPointer_UTF8(showModernView_ ? "ALL CONTROLS \xe2\x96\xb2" : "ALL CONTROLS \xe2\x96\xbc"));
+}
+
+// The value at the top of a knob's travel. Times and frequencies cover huge ranges, so they
+// are spread so that the everyday values get most of the dial.
+static double knobMidPoint(const aero::ParamMeta& m) {
+    const double lo = m.minVal, hi = m.maxVal;
+    const double geometric = std::sqrt(std::max(lo, 1.0) * hi);
+    switch (m.format) {
+        case aero::ParamFormat::FloatMilliseconds:
+            if (lo < 0.0) break;                          // trigger delay: centred on zero
+            return hi > 1000.0 ? geometric : lo + (hi - lo) * 0.2;
+        case aero::ParamFormat::FloatSeconds:
+        case aero::ParamFormat::FloatHertz:
+        case aero::ParamFormat::FilterHpf:
+        case aero::ParamFormat::FilterLpf:
+            return std::sqrt(lo * hi);
+        default:
+            break;
+    }
+    return 0.5 * (lo + hi);
+}
+
+void AeroFX90AudioProcessorEditor::showSwitchValue(int slot, float value) {
+    const auto& m = audioProcessor.getCurrentParamMetas()[static_cast<size_t>(slot)];
+    const int selected = static_cast<int>(std::round(value - m.minVal));
+    for (int k = 0; k < kMaxSwitchChoices; ++k) {
+        progParamSwitches_[static_cast<size_t>(slot)][static_cast<size_t>(k)].setToggleState(
+            k == selected, juce::dontSendNotification);
+    }
 }
 
 void AeroFX90AudioProcessorEditor::syncProgramKnobsFromProcessor() {
@@ -551,32 +595,59 @@ void AeroFX90AudioProcessorEditor::syncProgramKnobsFromProcessor() {
         auto& sl = progParamSliders_[static_cast<size_t>(i)];
         auto& lb = progParamLabels_[static_cast<size_t>(i)];
 
+        const bool isChoice = m.format == aero::ParamFormat::ErType || m.format == aero::ParamFormat::PanDirection ||
+                              m.format == aero::ParamFormat::FreezeMode || m.format == aero::ParamFormat::OnOff;
+        slotActive_[static_cast<size_t>(i)] = m.active;
+        slotChoices_[static_cast<size_t>(i)] = (m.active && isChoice)
+            ? std::min(kMaxSwitchChoices, static_cast<int>(std::round(m.maxVal - m.minVal)) + 1) : 0;
+
         if (m.active) {
-            sl.setEnabled(true);
-            sl.setAlpha(1.0f);
             sl.setRange(m.minVal, m.maxVal, m.step);
+            sl.setSkewFactor(1.0);
+            sl.setSkewFactorFromMidPoint(knobMidPoint(m));
             sl.setValue(prog.params[static_cast<size_t>(i)], juce::dontSendNotification);
             sl.textFromValueFunction = [m, ramModel](double val) {
                 return juce::String(aero::Spx90PresetDatabase::formatParamValue(static_cast<float>(val), m, ramModel));
             };
             sl.updateText();
-            lb.setText(m.name, juce::dontSendNotification);
-            lb.setAlpha(1.0f);
-        } else {
-            sl.setEnabled(false);
-            sl.setAlpha(0.25f);
-            sl.textFromValueFunction = [](double) { return juce::String("---"); };
-            sl.updateText();
-            lb.setText("---", juce::dontSendNotification);
-            lb.setAlpha(0.35f);
+            lb.setText(juce::String(m.name).toUpperCase(), juce::dontSendNotification);
+
+            for (int k = 0; k < slotChoices_[static_cast<size_t>(i)]; ++k) {
+                progParamSwitches_[static_cast<size_t>(i)][static_cast<size_t>(k)].setButtonText(
+                    juce::String(aero::Spx90PresetDatabase::formatParamValue(m.minVal + static_cast<float>(k), m, ramModel)));
+            }
+            showSwitchValue(i, prog.params[static_cast<size_t>(i)]);
         }
     }
+    resized(); // the row holds only this program's settings
     lastSyncedSlot_ = audioProcessor.getActiveSlotIndex();
     lastSyncedAlg_ = prog.algorithm;
 }
 
+void AeroFX90AudioProcessorEditor::blinkTitleCursor(std::string& line) const {
+    const int cursor = audioProcessor.getTitleCursor();
+    if (cursor >= 0 && cursor < static_cast<int>(line.size()) && (blinkCounter_ / 18) % 2 == 0)
+        line[static_cast<size_t>(cursor)] = '_';
+}
+
+// The effect keys only do anything while CHAIN MODE is on, so they look inactive until then
+void AeroFX90AudioProcessorEditor::dimChainKeys() {
+    const float alpha = multiChainToggle_.getToggleState() ? 1.0f : 0.35f;
+    for (auto* b : {&chainModToggle_, &chainPitchToggle_, &chainDelayToggle_, &chainReverbToggle_})
+        b->setAlpha(alpha);
+}
+
 void AeroFX90AudioProcessorEditor::timerCallback() {
     ++blinkCounter_;
+    dimChainKeys();
+
+    const int slot = audioProcessor.getActiveSlotIndex();
+    const auto slotName = audioProcessor.getProgramName(slot);
+    if (presetSelector_.getItemText(slot) != slotName) {
+        presetSelector_.changeItemText(slot + 1, slotName);
+        if (presetSelector_.getSelectedId() == slot + 1)
+            presetSelector_.setText(slotName, juce::dontSendNotification);
+    }
 
     const float targetAnim = showModernView_ ? 1.0f : 0.0f;
     if (std::abs(drawerAnimProgress_ - targetAnim) > 0.001f) {
@@ -621,12 +692,15 @@ void AeroFX90AudioProcessorEditor::timerCallback() {
                     sl.updateText();
                 }
             }
+            if (slotChoices_[static_cast<size_t>(i)] > 0)
+                showSwitchValue(i, prog.params[static_cast<size_t>(i)]);
         }
     }
 
     // Dirty check for the central display window (LCD, 7-seg, LED meter ladder)
     std::string line1, line2;
     audioProcessor.getLcdLines(line1, line2);
+    blinkTitleCursor(line1);
 
     const bool isPending = audioProcessor.isPreviewPending();
     const bool flashOff = isPending && ((blinkCounter_ / 12) % 2 == 1);
@@ -692,6 +766,7 @@ void AeroFX90AudioProcessorEditor::resized() {
                                       352.0f, 74.0f);
 
     // 2. Left bay: POWER switch & INPUT knob, manufacturer lockup along the bottom
+    
     powerBtn_.setBounds(winX - 200, winCy - 21, 40, 42);
     inputLevelSlider_.setBounds(winX - 130, winCy - 31, 62, 62);
     manufacturerBadgeArea_ = juce::Rectangle<float>(24.0f,
@@ -728,15 +803,9 @@ void AeroFX90AudioProcessorEditor::resized() {
                     static_cast<juce::Component*>(&modernBalanceLabel_),
                     static_cast<juce::Component*>(&modernOutLevelSlider_),
                     static_cast<juce::Component*>(&modernOutLevelLabel_),
-                    static_cast<juce::Component*>(&bitDepthCombo_),
                     static_cast<juce::Component*>(&ramModelCombo_),
-                    static_cast<juce::Component*>(&clockRateSlider_),
-                    static_cast<juce::Component*>(&clockRateLabel_),
                     static_cast<juce::Component*>(&converterDriveSlider_),
                     static_cast<juce::Component*>(&converterDriveLabel_),
-                    static_cast<juce::Component*>(&noiseFloorSlider_),
-                    static_cast<juce::Component*>(&noiseFloorLabel_),
-                    static_cast<juce::Component*>(&hiFiBypassToggle_),
                     static_cast<juce::Component*>(&multiChainToggle_),
                     static_cast<juce::Component*>(&chainModToggle_),
                     static_cast<juce::Component*>(&chainPitchToggle_),
@@ -744,17 +813,21 @@ void AeroFX90AudioProcessorEditor::resized() {
                     static_cast<juce::Component*>(&chainReverbToggle_)}) {
         c->setVisible(drawerVisible);
     }
+    if (hostShowsProgramList()) presetSelector_.setVisible(false);
+
     for (int i = 0; i < aero::kMaxProgramParams; ++i) {
-        progParamSliders_[static_cast<size_t>(i)].setVisible(drawerVisible);
-        progParamLabels_[static_cast<size_t>(i)].setVisible(drawerVisible);
+        const auto n = static_cast<size_t>(i);
+        progParamSliders_[n].setVisible(drawerVisible && slotActive_[n] && slotChoices_[n] == 0);
+        progParamLabels_[n].setVisible(drawerVisible && slotActive_[n]);
+        for (int k = 0; k < kMaxSwitchChoices; ++k)
+            progParamSwitches_[n][static_cast<size_t>(k)].setVisible(drawerVisible && k < slotChoices_[n]);
     }
 
     auto modPad = modernArea_.reduced(24, 14);
 
     auto headerRow = modPad.removeFromTop(36);
     presetSelector_.setBounds(headerRow.getX() + 145, headerRow.getY() + 4, 250, 28);
-    bitDepthCombo_.setBounds(headerRow.getX() + 525, headerRow.getY() + 4, 200, 28);
-    ramModelCombo_.setBounds(headerRow.getX() + 860, headerRow.getY() + 4, 235, 28);
+    ramModelCombo_.setBounds(headerRow.getX() + 525, headerRow.getY() + 4, 200, 28);
 
     modPad.removeFromTop(10);
 
@@ -762,10 +835,21 @@ void AeroFX90AudioProcessorEditor::resized() {
     const int numCols = aero::kMaxProgramParams + 2;   // program knobs, balance, output
     const int colW = knobRow.getWidth() / numCols;
 
+    // Centre this program's settings, followed by balance and output level
+    int used = 2;
+    for (bool active : slotActive_) used += active ? 1 : 0;
+    knobRow = knobRow.withSizeKeepingCentre(colW * used, knobRow.getHeight());
+
     for (int i = 0; i < aero::kMaxProgramParams; ++i) {
+        const auto n = static_cast<size_t>(i);
+        if (!slotActive_[n]) continue;
         auto cell = knobRow.removeFromLeft(colW).reduced(4, 4);
-        progParamLabels_[static_cast<size_t>(i)].setBounds(cell.removeFromTop(20));
-        progParamSliders_[static_cast<size_t>(i)].setBounds(cell);
+        progParamLabels_[n].setBounds(cell.removeFromTop(20));
+        progParamSliders_[n].setBounds(cell);
+
+        auto stack = cell.withSizeKeepingCentre(cell.getWidth(), slotChoices_[n] * 28);
+        for (int k = 0; k < slotChoices_[n]; ++k)
+            progParamSwitches_[n][static_cast<size_t>(k)].setBounds(stack.removeFromTop(28).reduced(2, 2));
     }
 
     auto balCell = knobRow.removeFromLeft(colW).reduced(4, 4);
@@ -779,45 +863,24 @@ void AeroFX90AudioProcessorEditor::resized() {
     modPad.removeFromTop(10);
 
     auto bottomRow = modPad;
-    auto convBox = bottomRow.removeFromLeft(620).reduced(12, 6);
-    convBox.removeFromTop(22);
-
-    int cKnobW = 130;
-    auto clkCell = convBox.removeFromLeft(cKnobW);
-    clockRateLabel_.setBounds(clkCell.removeFromTop(18));
-    clockRateSlider_.setBounds(clkCell);
-
-    auto drvCell = convBox.removeFromLeft(cKnobW);
+    auto driveBox = bottomRow.removeFromLeft(220).reduced(12, 6);
+    driveBox.removeFromTop(22);
+    auto drvCell = driveBox.withSizeKeepingCentre(130, driveBox.getHeight());
     converterDriveLabel_.setBounds(drvCell.removeFromTop(18));
     converterDriveSlider_.setBounds(drvCell);
-
-    auto nseCell = convBox.removeFromLeft(cKnobW);
-    noiseFloorLabel_.setBounds(nseCell.removeFromTop(18));
-    noiseFloorSlider_.setBounds(nseCell);
-
-    hiFiBypassToggle_.setBounds(convBox.getX() + 16, convBox.getY() + 38, 175, 28);
 
     bottomRow.removeFromLeft(16);
     auto chainBox = bottomRow.reduced(14, 6);
     chainBox.removeFromTop(22);
 
-    multiChainToggle_.setBounds(chainBox.getX() + 10, chainBox.getY() + 4, 210, 26);
-
-    int toggleY = chainBox.getY() + 38;
-    if (totalW >= 1400) {
-        int toggleW = (chainBox.getWidth() - 20) / 4;
-        chainModToggle_.setBounds(chainBox.getX() + 10 + toggleW * 0, toggleY, toggleW - 6, 28);
-        chainPitchToggle_.setBounds(chainBox.getX() + 10 + toggleW * 1, toggleY, toggleW - 6, 28);
-        chainDelayToggle_.setBounds(chainBox.getX() + 10 + toggleW * 2, toggleY, toggleW - 6, 28);
-        chainReverbToggle_.setBounds(chainBox.getX() + 10 + toggleW * 3, toggleY, toggleW - 6, 28);
-    } else {
-        // Narrow panel: 2 x 2 grid
-        int toggleW = (chainBox.getWidth() - 20) / 2;
-        chainModToggle_.setBounds(chainBox.getX() + 10, toggleY, toggleW - 6, 28);
-        chainPitchToggle_.setBounds(chainBox.getX() + 10 + toggleW, toggleY, toggleW - 6, 28);
-        chainDelayToggle_.setBounds(chainBox.getX() + 10, toggleY + 34, toggleW - 6, 28);
-        chainReverbToggle_.setBounds(chainBox.getX() + 10 + toggleW, toggleY + 34, toggleW - 6, 28);
+    // The master key stands apart on the left; the four effects it chains follow the divider
+    const int keyW = (chainBox.getWidth() - 24) / 5;
+    multiChainToggle_.setBounds(chainBox.getX() + 3, chainBox.getY() + 28, keyW - 6, 44);
+    int key = 0;
+    for (auto* b : {&chainModToggle_, &chainPitchToggle_, &chainDelayToggle_, &chainReverbToggle_}) {
+        b->setBounds(chainBox.getX() + keyW + 24 + keyW * key++ + 3, chainBox.getY() + 28, keyW - 6, 44);
     }
+    dimChainKeys();
 }
 
 void AeroFX90AudioProcessorEditor::paint(juce::Graphics& g) {
@@ -868,6 +931,7 @@ void AeroFX90AudioProcessorEditor::drawRackFaceplate(juce::Graphics& g, juce::Re
     // 4. Inside Window Right: True 5x7 Pixel Bitmap Dot-Matrix LCD
     std::string line1, line2;
     audioProcessor.getLcdLines(line1, line2);
+    blinkTitleCursor(line1);
     drawDotMatrixLcd(g, lcdArea_, line1, line2, unitPowerOn_);
 
     // 5. Smoked-Acrylic Specular Glass Reflection Overlay across the Display Window
@@ -955,6 +1019,7 @@ void AeroFX90AudioProcessorEditor::renderStaticRackFaceplate(juce::Graphics& g, 
     g.fillRect(powerBtn_.getX() + 27, pwrLegY + 2, 6, 6);
     g.drawText("OFF", powerBtn_.getX() + 35, pwrLegY, 24, 12, juce::Justification::centredLeft);
 
+    g.setColour(juce::Colour(0xffedf2f7));
     // INPUT silkscreen legend above & 0 / 10 below knob
     g.setFont(juce::Font(juce::FontOptions(9.5f, juce::Font::bold)));
     g.drawText("INPUT", inputLevelSlider_.getX(), inputLevelSlider_.getY() - 18,
@@ -1379,84 +1444,72 @@ void AeroFX90AudioProcessorEditor::drawModernDrawerBackground(juce::Graphics& g,
                                                               juce::Rectangle<int> drawerBounds) {
     auto b = drawerBounds.toFloat();
 
-    // Cohesive Studio Retro-Fi Satin-Gloss Anodized Console Background
-    juce::ColourGradient bgGrad(juce::Colour(0xff171820), b.getX(), b.getY(),
-                                juce::Colour(0xff0b0c10), b.getX(), b.getBottom(), false);
-    bgGrad.addColour(0.5, juce::Colour(0xff111218));
-    g.setGradientFill(bgGrad);
+    // The same satin black anodised faceplate as the unit above
+    juce::ColourGradient chassisGrad(juce::Colour(0xff26252c), b.getX(), b.getY(),
+                                     juce::Colour(0xff0e0d12), b.getX(), b.getBottom(), false);
+    chassisGrad.addColour(0.14, juce::Colour(0xff2c2b33));
+    chassisGrad.addColour(0.50, juce::Colour(0xff18171d));
+    chassisGrad.addColour(0.88, juce::Colour(0xff121116));
+    g.setGradientFill(chassisGrad);
     g.fillRect(b);
 
-    // Fine brushed metal lines matching 1U rack
-    g.setColour(juce::Colours::white.withAlpha(0.01f));
+    g.setColour(juce::Colours::white.withAlpha(0.014f));
     for (int y = drawerBounds.getY(); y < drawerBounds.getBottom(); y += 2) {
         g.drawHorizontalLine(y, b.getX(), b.getRight());
     }
 
     auto pad = drawerBounds.reduced(22, 12).toFloat();
+    const juce::Colour silk(0xffedf2f7);
+    g.setFont(juce::Font(juce::FontOptions(9.5f, juce::Font::bold)));
 
-    // Helper to draw a glossy smoked-acrylic retro-fi module bay
-    auto drawGlossyBay = [&g](juce::Rectangle<float> rect) {
-        g.setColour(juce::Colour(0xff040507));
-        g.fillRoundedRectangle(rect.expanded(1.5f), 6.0f);
-
-        juce::ColourGradient bayGrad(juce::Colour(0xff1b1f28), rect.getX(), rect.getY(),
-                                     juce::Colour(0xff0d1015), rect.getX(), rect.getBottom(), false);
-        bayGrad.addColour(0.4, juce::Colour(0xff13171e));
-        g.setGradientFill(bayGrad);
-        g.fillRoundedRectangle(rect, 5.0f);
-
-        // Top glossy sheen band
-        auto topSheen = rect.withHeight(rect.getHeight() * 0.32f).reduced(1.0f);
-        juce::ColourGradient sheenGrad(juce::Colours::white.withAlpha(0.06f), topSheen.getX(), topSheen.getY(),
-                                       juce::Colours::white.withAlpha(0.0f), topSheen.getX(), topSheen.getBottom(), false);
-        g.setGradientFill(sheenGrad);
-        g.fillRoundedRectangle(topSheen, 4.0f);
-
-        // Cyan-tinted specular rim
-        g.setColour(juce::Colour(0xff00c8be).withAlpha(0.28f));
-        g.drawRoundedRectangle(rect, 5.0f, 1.2f);
-        g.setColour(juce::Colours::white.withAlpha(0.12f));
-        g.drawHorizontalLine(static_cast<int>(rect.getY() + 1.0f), rect.getX() + 4.0f, rect.getRight() - 4.0f);
+    // Silkscreen frame with its legend set into the top line
+    auto section = [&g, silk](juce::Rectangle<float> r, const juce::String& title) {
+        g.setColour(silk.withAlpha(0.28f));
+        g.drawRoundedRectangle(r, 3.0f, 1.0f);
+        if (title.isEmpty()) return;
+        const float w = juce::GlyphArrangement::getStringWidth(g.getCurrentFont(), title) + 16.0f;
+        const juce::Rectangle<float> tag(r.getX() + 14.0f, r.getY() - 7.0f, w, 14.0f);
+        g.setColour(juce::Colour(0xff17161c));
+        g.fillRect(tag);
+        g.setColour(silk);
+        g.drawText(title, tag, juce::Justification::centred);
     };
 
     // 1. Top Header Bar Bay
     auto headerRect = pad.removeFromTop(38.0f);
-    drawGlossyBay(headerRect);
+    section(headerRect, {});
 
-    g.setColour(juce::Colour(0xff00e2d6));
-    g.setFont(juce::Font(juce::FontOptions(11.5f, juce::Font::bold)));
-    g.drawText("PROGRAM SELECT:", static_cast<int>(headerRect.getX() + 14), static_cast<int>(headerRect.getY()),
+    g.setColour(silk);
+    g.setFont(juce::Font(juce::FontOptions(9.5f, juce::Font::bold)));
+    if (!hostShowsProgramList())
+        g.drawText("PROGRAM SELECT:", static_cast<int>(headerRect.getX() + 14), static_cast<int>(headerRect.getY()),
                130, static_cast<int>(headerRect.getHeight()), juce::Justification::centredLeft);
-    g.drawText("DAC BIT DEPTH:", static_cast<int>(headerRect.getX() + 405), static_cast<int>(headerRect.getY()),
+    g.drawText("MODEL:", static_cast<int>(headerRect.getX() + 405), static_cast<int>(headerRect.getY()),
                115, static_cast<int>(headerRect.getHeight()), juce::Justification::centredLeft);
-    g.drawText("DRAM BANK:", static_cast<int>(headerRect.getX() + 750), static_cast<int>(headerRect.getY()),
-               105, static_cast<int>(headerRect.getHeight()), juce::Justification::centredLeft);
 
     pad.removeFromTop(10.0f);
 
     // 2. Middle Parameter Rotary Bank Bay
     auto midRect = pad.removeFromTop(156.0f);
-    drawGlossyBay(midRect);
+    section(midRect, "PARAMETER");
 
     pad.removeFromTop(10.0f);
 
     // 3. Bottom Split Bays: Converter Lab & Multi-Chain Matrix
-    auto botLeft = pad.removeFromLeft(624.0f);
+    auto botLeft = pad.removeFromLeft(220.0f);
     pad.removeFromLeft(14.0f);
     auto botRight = pad;
 
-    drawGlossyBay(botLeft);
-    drawGlossyBay(botRight);
+    section(botLeft, "EXTRA: INPUT DRIVE");
+    section(botRight, "MULTI-CHAIN (NOT ON THE ORIGINAL)");
 
-    g.setColour(juce::Colour(0xff00e2d6));
-    g.setFont(juce::Font(juce::FontOptions(11.5f, juce::Font::bold)));
-    g.drawText("31.25 kHz CONVERTER & CLOCK CHARACTER LAB",
-               static_cast<int>(botLeft.getX() + 16), static_cast<int>(botLeft.getY() + 6),
-               380, 18, juce::Justification::centredLeft);
+    // Legend under the master key, and a divider between it and the effects it switches
+    const auto master = multiChainToggle_.getBounds().toFloat();
+    g.setColour(silk);
+    g.drawText("OFF / ON", master.translated(0.0f, master.getHeight() + 3.0f).withHeight(14.0f), juce::Justification::centred);
+    g.setColour(silk.withAlpha(0.28f));
+    g.drawVerticalLine(static_cast<int>(master.getRight() + 14.0f), master.getY() - 8.0f, master.getBottom() + 18.0f);
 
-    g.drawText("MODERN MULTI-CHAIN ROUTING MATRIX (MOD -> PITCH -> DELAY -> REVERB)",
-               static_cast<int>(botRight.getX() + 16), static_cast<int>(botRight.getY() + 6),
-               520, 18, juce::Justification::centredLeft);
 }
 
 AeroScaledEditor::AeroScaledEditor(AeroFX90AudioProcessor& p)
